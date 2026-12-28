@@ -29,6 +29,31 @@ def test_model_registry_security_and_local_resolution() -> None:
     assert source == "local"
 
 
+def test_portable_preprocessor_exact_numerical_parity() -> None:
+    import numpy as np
+    import pandas as pd
+    from returnguard.pipeline.prediction_pipeline import PredictionPipeline
+
+    pipe = PredictionPipeline()
+    pipe._ensure_loaded()
+    test_df = pd.read_csv("data/processed/test.csv")
+    sklearn_out = np.asarray(pipe.bundle["preprocessor"].transform(test_df), dtype=np.float32)
+    portable_out = pipe._transform_features(test_df)
+    assert portable_out.shape == sklearn_out.shape
+    assert np.allclose(portable_out, sklearn_out, atol=1e-5)
+
+    # Also verify LogisticRegression fallback matches predict_proba exactly
+    x0 = portable_out[:1]
+    exact_prob = float(pipe.ml_model.predict_proba(x0)[0, 1])
+    orig_predict = pipe.ml_model.predict_proba
+    try:
+        pipe.ml_model.predict_proba = lambda _: (_ for _ in ()).throw(AttributeError("simulated sklearn 1.8 error"))
+        fallback_prob = pipe._predict_ml_proba(x0)
+    finally:
+        pipe.ml_model.predict_proba = orig_predict
+    assert abs(fallback_prob - exact_prob) < 1e-6
+
+
 def test_ml_dl_artifacts_exist_and_meet_thresholds() -> None:
     assert Path("data/raw/olist_orders_dataset.csv").exists()
     assert Path("data/raw/ecommerce_return_abuse_dataset.csv").exists()
