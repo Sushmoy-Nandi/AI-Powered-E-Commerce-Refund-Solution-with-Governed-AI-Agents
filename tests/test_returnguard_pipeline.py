@@ -55,15 +55,15 @@ def test_portable_preprocessor_exact_numerical_parity() -> None:
 
 
 def test_ml_dl_artifacts_exist_and_meet_thresholds() -> None:
-    assert Path("data/raw/olist_orders_dataset.csv").exists()
-    assert Path("data/raw/ecommerce_return_abuse_dataset.csv").exists()
-    assert Path("data/interim/merged_return_claims.csv").exists()
+    import json
+
     assert Path("artifacts/validation/validation_report.json").exists()
     assert Path("artifacts/transformation/preprocessor.pkl").exists()
     assert Path("artifacts/models/logistic_regression.pkl").exists()
     assert Path("artifacts/models/random_forest.pkl").exists()
     assert Path("artifacts/models/xgboost.pkl").exists()
     assert Path("artifacts/models/dl_return_risk_net.pt").exists()
+    assert Path("artifacts/models/multiclass_behavior_model.pkl").exists()
     assert Path("artifacts/evaluation/evaluation_report.json").exists()
     assert Path("artifacts/evaluation/roc_curves.png").exists()
     assert Path("artifacts/evaluation/confusion_matrices.png").exists()
@@ -71,6 +71,12 @@ def test_ml_dl_artifacts_exist_and_meet_thresholds() -> None:
     assert Path("artifacts/evaluation/dl_training_curves.png").exists()
     assert Path("artifacts/monitoring/drift_report.json").exists()
     assert Path("artifacts/monitoring/drift_dashboard.png").exists()
+
+    report = json.loads(Path("artifacts/evaluation/evaluation_report.json").read_text(encoding="utf-8"))
+    assert report["is_model_accepted"] is True
+    for m in report["models"].values():
+        assert m["f1_score"] >= 0.80
+        assert m["roc_auc"] >= 0.85
 
 
 def test_10_stage_langgraph_auto_approve_legitimate_low_value() -> None:

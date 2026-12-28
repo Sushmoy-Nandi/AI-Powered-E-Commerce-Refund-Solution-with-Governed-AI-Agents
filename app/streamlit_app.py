@@ -728,11 +728,12 @@ with tab_models:
                 y="Score",
                 color="Architecture",
                 barmode="group",
-                range_y=[0.92, 1.0],
+                range_y=[0.78, 1.0],
                 color_discrete_sequence=["#2563eb", "#059669", "#d97706", "#7c3aed"],
             )
+            test_n = eval_data.get("test_split_size", 0)
             fig_bench.update_layout(
-                title=dict(text="Holdout Test Split Metrics (n = 600)", font=dict(size=13)),
+                title=dict(text=f"Holdout Test Split Metrics (n = {test_n:,})", font=dict(size=13)),
                 template=T["plotly"],
                 paper_bgcolor=T["surface"],
                 plot_bgcolor=T["surface"],

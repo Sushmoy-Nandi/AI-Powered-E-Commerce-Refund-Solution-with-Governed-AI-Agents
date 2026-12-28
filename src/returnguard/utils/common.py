@@ -52,8 +52,19 @@ def save_object(file_path: Path | str, obj: Any) -> None:
 
 
 def load_object(file_path: Path | str) -> Any:
-    """Load a serialized Python object using joblib."""
+    """Load a serialized Python object using joblib with cross-version sklearn compatibility."""
     path = Path(file_path)
     if not path.exists():
         raise ReturnGuardException(f"Serialized object not found at {path}", sys)
+    try:
+        import sklearn.compose._column_transformer as _ct
+
+        if not hasattr(_ct, "_RemainderColsList"):
+
+            class _RemainderColsList(list):
+                pass
+
+            _ct._RemainderColsList = _RemainderColsList
+    except Exception:
+        pass
     return joblib.load(path)

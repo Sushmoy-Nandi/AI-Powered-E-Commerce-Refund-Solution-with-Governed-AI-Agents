@@ -28,16 +28,16 @@ The system implements a 10-stage LangGraph multi-agent pipeline backed by fail-c
 
 ---
 
-## Holdout Test Results (`n = 600`)
+## Holdout Test Results (`n = 14,374` Real Kaggle Olist Orders)
 
-All four binary risk classifiers were trained on the same stratified split (70% train / 15% validation / 15% test) built from relational Olist Brazilian E-Commerce order tables and behavioral return-abuse features. Full metrics are saved in [evaluation_report.json](artifacts/evaluation/evaluation_report.json) and reproduced in the five executed notebooks under [research/](research/).
+All four binary risk classifiers were trained on **Kaggle GPU (T4 x2)** across **95,823 real delivered Olist Brazilian E-Commerce orders** (`67,076` train / `14,373` validation / `14,374` holdout test, `96` transformed features spanning all 71 English product categories) combined with non-linear behavioral return-abuse profiles. Full metrics are saved in [evaluation_report.json](artifacts/evaluation/evaluation_report.json) and reproduced in [kaggle_gpu_full_olist_training.ipynb](research/kaggle_gpu_full_olist_training.ipynb) and [research/](research/).
 
 | Model Architecture | Accuracy | Precision | Recall | F1-Score | ROC-AUC | PR-AUC | Brier Score | Latency (ms/sample) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **XGBoost Classifier** | `0.9767` | `0.9748` | `0.9667` | `0.9707` | **`0.9806`** | `0.9732` | **`0.0229`** | `0.0215 ms` |
-| **Random Forest** | `0.9767` | `0.9748` | `0.9667` | `0.9707` | `0.9790` | **`0.9770`** | `0.0233` | `0.4468 ms` |
-| **PyTorch `ReturnRiskNet`** | `0.9767` | `0.9748` | `0.9667` | `0.9707` | `0.9767` | `0.9550` | `0.0236` | `0.0184 ms` |
-| **Logistic Regression** | `0.9767` | `0.9748` | `0.9667` | `0.9707` | `0.9728` | `0.9700` | `0.0246` | **`0.0028 ms`** |
+| **XGBoost Classifier (GPU)** | **`0.9343`** | **`0.8900`** | `0.8942` | **`0.8921`** | `0.9733` | `0.9537` | **`0.0497`** | `0.0048 ms` |
+| **PyTorch `ReturnRiskNet` (GPU)** | `0.9260` | `0.8382` | **`0.9373`** | `0.8850` | **`0.9739`** | **`0.9549`** | `0.0553` | `0.0078 ms` |
+| **Random Forest (300 trees)** | `0.9297` | `0.8518` | `0.9304` | `0.8894` | `0.9723` | `0.9508` | `0.0536` | `0.0193 ms` |
+| **Logistic Regression** | `0.9278` | `0.8447` | `0.9341` | `0.8871` | `0.9736` | `0.9547` | `0.0546` | **`0.0003 ms`** |
 
 ![ROC and Precision-Recall Curves](artifacts/evaluation/roc_curves.png)
 ![SHAP Feature Importance](artifacts/evaluation/feature_importance_shap.png)
