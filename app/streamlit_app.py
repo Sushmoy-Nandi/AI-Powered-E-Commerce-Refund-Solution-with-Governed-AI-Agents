@@ -331,9 +331,10 @@ st.markdown(
     }}
     .rg-trace-row {{
         display: grid;
-        grid-template-columns: 38px 150px 1fr 78px;
-        align-items: center;
-        padding: 7px 0;
+        grid-template-columns: 32px 136px 1fr 72px;
+        gap: 8px;
+        align-items: start;
+        padding: 9px 0;
         border-bottom: 1px solid {T['border']};
         font-size: 12.5px;
     }}
@@ -344,23 +345,26 @@ st.markdown(
         font-family: 'JetBrains Mono', monospace;
         color: {T['text_subtle']};
         font-size: 11.5px;
+        padding-top: 2px;
     }}
     .rg-trace-name {{
         font-weight: 500;
         color: {T['text']};
+        line-height: 1.45;
     }}
     .rg-trace-summary {{
         color: {T['text_muted']};
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        padding-right: 12px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.48;
+        padding-right: 8px;
     }}
     .rg-trace-ms {{
         font-family: 'JetBrains Mono', monospace;
         font-size: 11.5px;
         text-align: right;
         color: {T['text_muted']};
+        padding-top: 2px;
     }}
 
     /* Tabs */
