@@ -164,7 +164,12 @@ class BifrostLLMGateway:
                 logger.warning(f"Bifrost provider '{provider_name}' failed, falling back: {e}")
         return None
 
-    def parse_intake_inquiry(self, inquiry_text: str, fallback_reason: str | None = None) -> Dict[str, Any]:
+    def parse_intake_inquiry(
+        self,
+        inquiry_text: str,
+        fallback_reason: str | None = None,
+        use_external_llm: bool = True,
+    ) -> Dict[str, Any]:
         """Extract structured intent, refund_requested flag, return reason, sentiment, and urgency."""
         auth = self.opa_engine.authorize_model_call("bifrost_governed_llm_v1", caller_authenticated=True)
         if not auth["allow"]:
@@ -172,19 +177,23 @@ class BifrostLLMGateway:
 
         self.call_count += 1
 
-        # 1. Try External LLM API (Groq Llama 3.3 70B / OpenAI) if configured
-        ext_res = self._call_external_llm_json(
-            system_prompt=(
-                "You are the ReturnGuard Intake NLP Agent. Understand English, Bengali, or Banglish customer statements accurately. "
-                "Output STRICT JSON with keys:\n"
-                "- refund_requested (boolean): false if customer says no refund needed, cancels return, praises a working item, or text has no refund/return intent.\n"
-                "- extracted_order_id (string matching 'ORD-\\d+' or null if none mentioned).\n"
-                "- detected_return_reason (exact enum: one of 'no_refund_requested', 'unclear_intent', 'defective_damaged', "
-                "'wrong_item_sent', 'late_delivery', 'changed_mind', 'wardrobing_suspected', 'item_not_received_claim').\n"
-                "- customer_sentiment (one of 'POSITIVE', 'NEUTRAL', 'FRUSTRATED').\n"
-                "- urgency (one of 'NORMAL', 'HIGH')."
-            ),
-            user_prompt=inquiry_text,
+        # 1. Try External LLM API (Groq Llama 3.3 70B / OpenAI) if configured and enabled
+        ext_res = (
+            self._call_external_llm_json(
+                system_prompt=(
+                    "You are the ReturnGuard Intake NLP Agent. Understand English, Bengali, or Banglish customer statements accurately. "
+                    "Output STRICT JSON with keys:\n"
+                    "- refund_requested (boolean): false if customer says no refund needed, cancels return, praises a working item, or text has no refund/return intent.\n"
+                    "- extracted_order_id (string matching 'ORD-\\d+' or null if none mentioned).\n"
+                    "- detected_return_reason (exact enum: one of 'no_refund_requested', 'unclear_intent', 'defective_damaged', "
+                    "'wrong_item_sent', 'late_delivery', 'changed_mind', 'wardrobing_suspected', 'item_not_received_claim').\n"
+                    "- customer_sentiment (one of 'POSITIVE', 'NEUTRAL', 'FRUSTRATED').\n"
+                    "- urgency (one of 'NORMAL', 'HIGH')."
+                ),
+                user_prompt=inquiry_text,
+            )
+            if use_external_llm
+            else None
         )
         if ext_res and "detected_return_reason" in ext_res:
             raw_reason = str(ext_res.get("detected_return_reason", "unclear_intent")).strip().lower()
@@ -349,6 +358,7 @@ class BifrostLLMGateway:
         top_shap: List[Dict[str, Any]],
         customer_statement: str = "",
         extracted_reason: str = "",
+        use_external_llm: bool = True,
     ) -> Dict[str, str]:
         """Generate grounded customer notification and supervisor reasoning summary with zero hallucinations."""
         self.call_count += 1
@@ -356,28 +366,32 @@ class BifrostLLMGateway:
             f"{item['feature']} ({item['shap_impact']:+.3f})" for item in top_shap[:3]
         )
 
-        # 1. Try External API (Groq / OpenAI) if configured
-        ext_exp = self._call_external_llm_json(
-            system_prompt=(
-                "You are the ReturnGuard Explanation & Audit Agent. Do not hallucinate or contradict the deterministic OPA decision. "
-                "Output STRICT JSON with keys 'customer_message' (concise 2-sentence polite customer reply) and "
-                "'supervisor_summary' (concise technical audit summary citing decision, risk score, policy checks, and top SHAP drivers)."
-            ),
-            user_prompt=json.dumps(
-                {
-                    "claim_id": claim_id,
-                    "order_id": order_id,
-                    "decision": decision,
-                    "item_price": item_price,
-                    "combined_risk_score": combined_risk_score,
-                    "behavior_label": behavior_label,
-                    "extracted_reason": extracted_reason,
-                    "customer_statement": customer_statement,
-                    "policy_violations": policy_violations,
-                    "guardrail_notes": guardrail_notes,
-                    "top_shap": shap_str,
-                }
-            ),
+        # 1. Try External API (Groq / OpenAI) if configured and enabled
+        ext_exp = (
+            self._call_external_llm_json(
+                system_prompt=(
+                    "You are the ReturnGuard Explanation & Audit Agent. Do not hallucinate or contradict the deterministic OPA decision. "
+                    "Output STRICT JSON with keys 'customer_message' (concise 2-sentence polite customer reply) and "
+                    "'supervisor_summary' (concise technical audit summary citing decision, risk score, policy checks, and top SHAP drivers)."
+                ),
+                user_prompt=json.dumps(
+                    {
+                        "claim_id": claim_id,
+                        "order_id": order_id,
+                        "decision": decision,
+                        "item_price": item_price,
+                        "combined_risk_score": combined_risk_score,
+                        "behavior_label": behavior_label,
+                        "extracted_reason": extracted_reason,
+                        "customer_statement": customer_statement,
+                        "policy_violations": policy_violations,
+                        "guardrail_notes": guardrail_notes,
+                        "top_shap": shap_str,
+                    }
+                ),
+            )
+            if use_external_llm
+            else None
         )
         if ext_exp and "customer_message" in ext_exp and "supervisor_summary" in ext_exp:
             return {

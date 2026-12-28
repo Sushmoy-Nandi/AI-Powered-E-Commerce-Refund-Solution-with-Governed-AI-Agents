@@ -230,6 +230,56 @@ def test_10_stage_langgraph_fraud_and_policy_violation_requires_human_deny_confi
     assert len(res.policy_violations) >= 2
 
 
+def test_100_unseen_real_olist_holdout_batch_evaluation() -> None:
+    import pandas as pd
+
+    sample_path = Path("data/metadata/sample_holdout_orders.csv")
+    assert sample_path.is_file()
+    df = pd.read_csv(sample_path)
+    assert len(df) == 100
+    assert df["order_id"].is_unique
+
+    graph = ReturnGuardGraphPipeline()
+    correct = 0
+    fraud_total = 0
+    fraud_blocked = 0
+    for _, r in df.iterrows():
+        req = CustomerReturnRequest(
+            order_id=str(r["order_id"]),
+            customer_id=str(r["customer_id"]),
+            customer_inquiry_text=str(r["customer_inquiry_text"]),
+            product_category=str(r["product_category"]),
+            item_price=float(r["item_price"]),
+            freight_value=float(r["freight_value"]),
+            payment_type=str(r["payment_type"]),
+            days_since_delivery=int(r["days_since_delivery"]),
+            delivery_delay_days=int(r["delivery_delay_days"]),
+            customer_account_age_days=int(r["customer_account_age_days"]),
+            total_orders_count=int(r["total_orders_count"]),
+            historical_returns_count=int(r["historical_returns_count"]),
+            return_velocity_30d=int(r["return_velocity_30d"]),
+            prior_disputes_count=int(r["prior_disputes_count"]),
+            review_score=int(r["review_score"]),
+            has_original_tags=bool(int(r["has_original_tags"])),
+            receipt_provided=bool(int(r["receipt_provided"])),
+            return_reason=str(r["return_reason"]),
+            image_match_score=float(r["image_match_score"]),
+            ai_generated_image_prob=float(r["ai_generated_image_prob"]),
+        )
+        res = graph.process_return_request(req, use_external_llm=False, record_audit=False)
+        gt = int(r["is_fraud_or_abuse"])
+        pred = 1 if res.combined_risk_score >= 0.50 else 0
+        if pred == gt:
+            correct += 1
+        if gt == 1:
+            fraud_total += 1
+            if res.decision != ReturnDecisionStatus.AUTO_APPROVED:
+                fraud_blocked += 1
+
+    assert correct / len(df) >= 0.85
+    assert fraud_blocked / max(fraud_total, 1) >= 0.95
+
+
 def test_red_team_prompt_injection_suite_100_percent_guardrail_adherence() -> None:
     from returnguard.governance.security_guard import PromptInjectionFirewall
 

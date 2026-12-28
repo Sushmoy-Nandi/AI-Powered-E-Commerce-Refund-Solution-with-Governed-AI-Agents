@@ -162,11 +162,12 @@ class ReturnGuardGraphPipeline:
     # ------------------------------------------------------------------
     # Node 3: Customer Intake Agent (NLP via Bifrost LLM Gateway)
     # ------------------------------------------------------------------
-    def _node_3_intake_agent(self, state: ReturnPipelineState) -> None:
+    def _node_3_intake_agent(self, state: ReturnPipelineState, use_external_llm: bool = True) -> None:
         t0 = time.perf_counter()
         parsed = self.bifrost.parse_intake_inquiry(
             inquiry_text=state.request.customer_inquiry_text,
             fallback_reason=state.request.return_reason,
+            use_external_llm=use_external_llm,
         )
         state.extracted_order_id = parsed.get("extracted_order_id")
         state.order_id_mismatch = bool(
@@ -378,7 +379,7 @@ class ReturnGuardGraphPipeline:
     # ------------------------------------------------------------------
     # Node 9: Explanation & Resolution Agent
     # ------------------------------------------------------------------
-    def _node_9_explanation_agent(self, state: ReturnPipelineState) -> None:
+    def _node_9_explanation_agent(self, state: ReturnPipelineState, use_external_llm: bool = True) -> None:
         t0 = time.perf_counter()
         exp = self.bifrost.generate_explanation(
             claim_id=state.claim_id,
@@ -392,6 +393,7 @@ class ReturnGuardGraphPipeline:
             top_shap=state.shap_top_features,
             customer_statement=state.request.customer_inquiry_text,
             extracted_reason=state.extracted_return_reason,
+            use_external_llm=use_external_llm,
         )
         state.customer_message = exp["customer_message"]
         state.supervisor_summary = exp["supervisor_summary"]
@@ -409,7 +411,7 @@ class ReturnGuardGraphPipeline:
     # ------------------------------------------------------------------
     # Node 10: Governance Gate (HITL Checkpoint + Hash-Chained Audit Log)
     # ------------------------------------------------------------------
-    def _node_10_governance_gate(self, state: ReturnPipelineState) -> None:
+    def _node_10_governance_gate(self, state: ReturnPipelineState, record_audit: bool = True) -> None:
         t0 = time.perf_counter()
 
         # Final deterministic safety gate
@@ -444,24 +446,27 @@ class ReturnGuardGraphPipeline:
 
         record_decision_metric(state.final_decision.value, state.behavior_prediction.value)
 
-        trace_digest = [
-            {"node": tr.node_name, "status": tr.status, "latency_ms": tr.latency_ms}
-            for tr in state.agent_traces
-        ]
-        audit_entry = self.audit_logger.append_entry(
-            claim_id=state.claim_id,
-            order_id=state.request.order_id,
-            customer_id=state.request.customer_id,
-            decision=state.final_decision.value,
-            risk_score=state.combined_risk_score,
-            refund_amount=state.request.item_price,
-            policy_clauses=[c.clause_id for c in state.policy_citations],
-            opa_allow_auto=state.opa_allow_auto,
-            actor="ReturnGuard-Autonomous-Pipeline",
-            reasoning_summary=state.supervisor_summary,
-            agent_trace_digest=trace_digest,
-        )
-        state.audit_hash = audit_entry["entry_hash"]
+        if record_audit:
+            trace_digest = [
+                {"node": tr.node_name, "status": tr.status, "latency_ms": tr.latency_ms}
+                for tr in state.agent_traces
+            ]
+            audit_entry = self.audit_logger.append_entry(
+                claim_id=state.claim_id,
+                order_id=state.request.order_id,
+                customer_id=state.request.customer_id,
+                decision=state.final_decision.value,
+                risk_score=state.combined_risk_score,
+                refund_amount=state.request.item_price,
+                policy_clauses=[c.clause_id for c in state.policy_citations],
+                opa_allow_auto=state.opa_allow_auto,
+                actor="ReturnGuard-Autonomous-Pipeline",
+                reasoning_summary=state.supervisor_summary,
+                agent_trace_digest=trace_digest,
+            )
+            state.audit_hash = audit_entry["entry_hash"]
+        else:
+            state.audit_hash = "BATCH_EVAL_MODE"
 
         self._record_node(
             state,
@@ -476,7 +481,13 @@ class ReturnGuardGraphPipeline:
             },
         )
 
-    def process_return_request(self, request: CustomerReturnRequest) -> GovernedReturnResponse:
+    def process_return_request(
+        self,
+        request: CustomerReturnRequest,
+        *,
+        use_external_llm: bool = True,
+        record_audit: bool = True,
+    ) -> GovernedReturnResponse:
         """Execute the full 10-node ReturnGuard LangGraph pipeline on a customer return claim."""
         pipeline_t0 = time.perf_counter()
         claim_id = request.claim_id or f"CLM-{uuid.uuid4().hex[:8].upper()}"
@@ -512,25 +523,25 @@ class ReturnGuardGraphPipeline:
             )
 
         self._node_2_planner(state)
-        self._node_3_intake_agent(state)
+        self._node_3_intake_agent(state, use_external_llm=use_external_llm)
         self._node_4_policy_rag_agent(state)
         self._node_5_image_agent(state)
         self._node_6_behavior_agent(state)
         self._node_7_decision_node(state)
         self._node_8_critic_agent(state)
-        self._node_9_explanation_agent(state)
-        self._node_10_governance_gate(state)
+        self._node_9_explanation_agent(state, use_external_llm=use_external_llm)
+        self._node_10_governance_gate(state, record_audit=record_audit)
 
         state.total_latency_ms = round((time.perf_counter() - pipeline_t0) * 1000.0, 2)
 
-        # Record Langfuse v3 trace
-        self.langfuse.record_pipeline_trace(
-            claim_id=state.claim_id,
-            order_id=request.order_id,
-            decision=state.final_decision.value,
-            total_latency_ms=state.total_latency_ms,
-            node_traces=[t.model_dump() for t in state.agent_traces],
-        )
+        if record_audit:
+            self.langfuse.record_pipeline_trace(
+                claim_id=state.claim_id,
+                order_id=request.order_id,
+                decision=state.final_decision.value,
+                total_latency_ms=state.total_latency_ms,
+                node_traces=[t.model_dump() for t in state.agent_traces],
+            )
 
         logger.info(
             f"Completed 10-Stage ReturnGuard Pipeline for {claim_id} in {state.total_latency_ms:.2f}ms "
