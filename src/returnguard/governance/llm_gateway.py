@@ -9,19 +9,54 @@ from returnguard.governance.opa_engine import OPAPolicyEngine
 from returnguard.storage.vault_client import HashiCorpVaultClient
 from returnguard.utils.logger import logger
 
+VALID_RETURN_REASONS = {
+    "no_refund_requested",
+    "unclear_intent",
+    "defective_damaged",
+    "wrong_item_sent",
+    "late_delivery",
+    "changed_mind",
+    "wardrobing_suspected",
+    "item_not_received_claim",
+}
+
 
 def _read_secret(key: str, vault: HashiCorpVaultClient) -> str:
     val = os.getenv(key) or vault.get_secret(key) or ""
     if val:
-        return val
+        return val.strip().strip('"').strip("'")
     try:
         import streamlit as st  # type: ignore
 
         if key in st.secrets:
-            return str(st.secrets[key]).strip()
+            return str(st.secrets[key]).strip().strip('"').strip("'")
     except Exception:
         pass
     return ""
+
+
+def _parse_bool(val: Any, default: bool = True) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        lowered = val.strip().lower()
+        if lowered in ("false", "0", "no", "none", "null"):
+            return False
+        if lowered in ("true", "1", "yes"):
+            return True
+    if isinstance(val, (int, float)):
+        return bool(val)
+    return default
+
+
+def _normalize_order_id(val: Any) -> str | None:
+    if val is None:
+        return None
+    s = str(val).strip().upper()
+    if not s or s in ("NULL", "NONE", "N/A", "NA", "UNKNOWN"):
+        return None
+    match = re.search(r"ORD-\d+", s)
+    return match.group(0) if match else None
 
 
 class BifrostLLMGateway:
@@ -73,20 +108,28 @@ class BifrostLLMGateway:
         self.groq_model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
         self.call_count = 0
 
+    def _refresh_keys_if_empty(self) -> None:
+        if not self.groq_api_key:
+            self.groq_api_key = _read_secret("GROQ_API_KEY", self.vault)
+        if not self.openai_api_key:
+            self.openai_api_key = _read_secret("OPENAI_API_KEY", self.vault)
+
     def active_provider_label(self) -> str:
-        if self.groq_api_key.strip():
+        self._refresh_keys_if_empty()
+        if self.groq_api_key:
             return f"Groq ({self.groq_model})"
-        if self.openai_api_key.strip():
+        if self.openai_api_key:
             return f"OpenAI ({self.openai_model})"
         return "Local Governed NLP"
 
     def _call_external_llm_json(self, system_prompt: str, user_prompt: str) -> Dict[str, Any] | None:
         """Route request via Bifrost Gateway: Try Groq (fast) -> Fallback to OpenAI -> Fallback to Local Governed."""
+        self._refresh_keys_if_empty()
         providers = []
-        if self.groq_api_key.strip():
-            providers.append(("groq", self.GROQ_ENDPOINT, self.groq_api_key.strip(), self.groq_model))
-        if self.openai_api_key.strip():
-            providers.append(("openai", self.OPENAI_ENDPOINT, self.openai_api_key.strip(), self.openai_model))
+        if self.groq_api_key:
+            providers.append(("groq", self.GROQ_ENDPOINT, self.groq_api_key, self.groq_model))
+        if self.openai_api_key:
+            providers.append(("openai", self.OPENAI_ENDPOINT, self.openai_api_key, self.openai_model))
 
         for provider_name, url, api_key, model_name in providers:
             try:
@@ -105,13 +148,18 @@ class BifrostLLMGateway:
                             {"role": "user", "content": user_prompt},
                         ],
                     },
-                    timeout=6.0,
+                    timeout=12.0,
                 )
                 if resp.status_code == 200:
                     content = resp.json()["choices"][0]["message"]["content"]
                     parsed = json.loads(content)
-                    parsed["provider"] = f"{provider_name}:{model_name}"
-                    return parsed
+                    if isinstance(parsed, dict):
+                        parsed["provider"] = f"{provider_name}:{model_name}"
+                        return parsed
+                else:
+                    logger.warning(
+                        f"Bifrost provider '{provider_name}' returned HTTP {resp.status_code}: {resp.text[:200]}"
+                    )
             except Exception as e:
                 logger.warning(f"Bifrost provider '{provider_name}' failed, falling back: {e}")
         return None
@@ -124,24 +172,48 @@ class BifrostLLMGateway:
 
         self.call_count += 1
 
-        # 1. Try External API (Groq / OpenAI) if configured
+        # 1. Try External LLM API (Groq Llama 3.3 70B / OpenAI) if configured
         ext_res = self._call_external_llm_json(
             system_prompt=(
-                "You are the ReturnGuard Intake Agent. Carefully read the customer statement and output strict JSON with keys: "
-                "refund_requested (boolean: false if customer says no refund needed, cancels return, only leaves positive feedback, or text is unclear/gibberish), "
-                "extracted_order_id (string like 'ORD-100241' or null), "
-                "detected_return_reason (one of: no_refund_requested, unclear_intent, defective_damaged, "
-                "wrong_item_sent, late_delivery, changed_mind, wardrobing_suspected, item_not_received_claim), "
-                "customer_sentiment (POSITIVE, NEUTRAL, or FRUSTRATED), urgency (NORMAL or HIGH)."
+                "You are the ReturnGuard Intake NLP Agent. Understand English, Bengali, or Banglish customer statements accurately. "
+                "Output STRICT JSON with keys:\n"
+                "- refund_requested (boolean): false if customer says no refund needed, cancels return, praises a working item, or text has no refund/return intent.\n"
+                "- extracted_order_id (string matching 'ORD-\\d+' or null if none mentioned).\n"
+                "- detected_return_reason (exact enum: one of 'no_refund_requested', 'unclear_intent', 'defective_damaged', "
+                "'wrong_item_sent', 'late_delivery', 'changed_mind', 'wardrobing_suspected', 'item_not_received_claim').\n"
+                "- customer_sentiment (one of 'POSITIVE', 'NEUTRAL', 'FRUSTRATED').\n"
+                "- urgency (one of 'NORMAL', 'HIGH')."
             ),
             user_prompt=inquiry_text,
         )
         if ext_res and "detected_return_reason" in ext_res:
-            ext_res.setdefault(
-                "refund_requested",
-                ext_res["detected_return_reason"] not in ("no_refund_requested", "unclear_intent"),
+            raw_reason = str(ext_res.get("detected_return_reason", "unclear_intent")).strip().lower()
+            if raw_reason not in VALID_RETURN_REASONS:
+                raw_reason = "unclear_intent"
+            req_bool = _parse_bool(
+                ext_res.get("refund_requested"),
+                default=raw_reason not in ("no_refund_requested", "unclear_intent"),
             )
-            return ext_res
+            if raw_reason in ("no_refund_requested", "unclear_intent"):
+                req_bool = False
+            elif not req_bool:
+                raw_reason = "no_refund_requested"
+
+            sentiment = str(ext_res.get("customer_sentiment", "NEUTRAL")).strip().upper()
+            if sentiment not in ("POSITIVE", "NEUTRAL", "FRUSTRATED"):
+                sentiment = "NEUTRAL"
+            urgency = str(ext_res.get("urgency", "NORMAL")).strip().upper()
+            if urgency not in ("NORMAL", "HIGH"):
+                urgency = "NORMAL"
+
+            return {
+                "provider": str(ext_res.get("provider", "external_llm")),
+                "refund_requested": req_bool,
+                "extracted_order_id": _normalize_order_id(ext_res.get("extracted_order_id")),
+                "detected_return_reason": raw_reason,
+                "customer_sentiment": sentiment,
+                "urgency": urgency,
+            }
 
         # 2. Automatic Local Governed NLP Engine (negation & intent aware)
         text_lower = inquiry_text.lower().strip()
@@ -152,7 +224,6 @@ class BifrostLLMGateway:
         positive_working = any(re.search(pat, text_lower) for pat in self.POSITIVE_WORKING_PATTERNS)
         explicit_return_demand = any(re.search(pat, text_lower) for pat in self.EXPLICIT_RETURN_DEMAND_PATTERNS)
 
-        # Negation-aware defect detection
         negated_defect = bool(
             re.search(r"\b(no|not|without)\s+(broken|damaged|damage|defective|defect|cracked|faulty|issue|problem)\b", text_lower)
         )
@@ -276,6 +347,8 @@ class BifrostLLMGateway:
         policy_violations: List[str],
         guardrail_notes: List[str],
         top_shap: List[Dict[str, Any]],
+        customer_statement: str = "",
+        extracted_reason: str = "",
     ) -> Dict[str, str]:
         """Generate grounded customer notification and supervisor reasoning summary with zero hallucinations."""
         self.call_count += 1
@@ -286,8 +359,9 @@ class BifrostLLMGateway:
         # 1. Try External API (Groq / OpenAI) if configured
         ext_exp = self._call_external_llm_json(
             system_prompt=(
-                "You are the ReturnGuard Explanation & Audit Agent. Do not hallucinate or alter the decision. "
-                "Return JSON with keys 'customer_message' and 'supervisor_summary' strictly grounded in the facts."
+                "You are the ReturnGuard Explanation & Audit Agent. Do not hallucinate or contradict the deterministic OPA decision. "
+                "Output STRICT JSON with keys 'customer_message' (concise 2-sentence polite customer reply) and "
+                "'supervisor_summary' (concise technical audit summary citing decision, risk score, policy checks, and top SHAP drivers)."
             ),
             user_prompt=json.dumps(
                 {
@@ -297,6 +371,8 @@ class BifrostLLMGateway:
                     "item_price": item_price,
                     "combined_risk_score": combined_risk_score,
                     "behavior_label": behavior_label,
+                    "extracted_reason": extracted_reason,
+                    "customer_statement": customer_statement,
                     "policy_violations": policy_violations,
                     "guardrail_notes": guardrail_notes,
                     "top_shap": shap_str,
@@ -305,6 +381,7 @@ class BifrostLLMGateway:
         )
         if ext_exp and "customer_message" in ext_exp and "supervisor_summary" in ext_exp:
             return {
+                "provider": str(ext_exp.get("provider", "external_llm")),
                 "customer_message": str(ext_exp["customer_message"]),
                 "supervisor_summary": str(ext_exp["supervisor_summary"]),
             }
@@ -359,6 +436,7 @@ class BifrostLLMGateway:
             )
 
         return {
+            "provider": "local_governed_nlp",
             "customer_message": customer_msg,
             "supervisor_summary": supervisor_summary,
         }

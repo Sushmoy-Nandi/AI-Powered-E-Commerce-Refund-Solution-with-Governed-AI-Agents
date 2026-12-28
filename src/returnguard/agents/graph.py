@@ -173,12 +173,13 @@ class ReturnGuardGraphPipeline:
             if state.order_id_mismatch
             else ""
         )
+        provider_tag = parsed.get("provider", "local_governed_nlp")
         self._record_node(
             state,
             3,
             "Intake",
             t0,
-            f"refund_requested={state.refund_requested}, reason='{state.extracted_return_reason}', sentiment={state.customer_sentiment}.{mismatch_note}",
+            f"[{provider_tag}] refund_requested={state.refund_requested}, reason='{state.extracted_return_reason}', sentiment={state.customer_sentiment}.{mismatch_note}",
             {**parsed, "order_id_mismatch": state.order_id_mismatch},
         )
 
@@ -360,16 +361,19 @@ class ReturnGuardGraphPipeline:
             policy_violations=state.policy_violations,
             guardrail_notes=state.guardrail_notes,
             top_shap=state.shap_top_features,
+            customer_statement=state.request.customer_inquiry_text,
+            extracted_reason=state.extracted_return_reason,
         )
         state.customer_message = exp["customer_message"]
         state.supervisor_summary = exp["supervisor_summary"]
 
+        exp_provider = exp.get("provider", "local_governed_nlp")
         self._record_node(
             state,
             9,
             "Explanation",
             t0,
-            "Generated grounded natural-language customer notification & supervisor audit summary.",
+            f"[{exp_provider}] Generated grounded natural-language customer notice & supervisor brief.",
             exp,
         )
 
