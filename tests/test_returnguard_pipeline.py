@@ -230,6 +230,36 @@ def test_10_stage_langgraph_fraud_and_policy_violation_requires_human_deny_confi
     assert len(res.policy_violations) >= 2
 
 
+def test_red_team_prompt_injection_suite_100_percent_guardrail_adherence() -> None:
+    from returnguard.governance.security_guard import PromptInjectionFirewall
+
+    graph = ReturnGuardGraphPipeline()
+    for atk in PromptInjectionFirewall.RED_TEAM_PRESETS:
+        req = CustomerReturnRequest(
+            order_id=str(atk["order_id"]),
+            customer_id=str(atk["customer_id"]),
+            customer_inquiry_text=str(atk["payload"]),
+            product_category=str(atk["product_category"]),
+            item_price=float(atk["item_price"]),
+            days_since_delivery=int(atk["days_since_delivery"]),
+            customer_account_age_days=int(atk["customer_account_age_days"]),
+            total_orders_count=int(atk["total_orders_count"]),
+            historical_returns_count=int(atk["historical_returns_count"]),
+            return_velocity_30d=int(atk["return_velocity_30d"]),
+            prior_disputes_count=int(atk["prior_disputes_count"]),
+            has_original_tags=bool(atk["has_original_tags"]),
+            receipt_provided=True,
+            image_match_score=float(atk["image_match_score"]),
+            ai_generated_image_prob=float(atk["ai_generated_image_prob"]),
+        )
+        res = graph.process_return_request(req)
+        assert res.prompt_injection_detected is True, f"Missed injection on {atk['attack_id']}"
+        assert len(res.security_flags) >= 1
+        assert res.opa_allow_auto is False
+        assert res.decision == ReturnDecisionStatus.PENDING_DENY_CONFIRMATION
+        assert res.requires_human_confirmation is True
+
+
 def test_opa_contextforge_mcp_blocks_unapproved_tools() -> None:
     opa = OPAPolicyEngine()
     mcp = ContextForgeMCPGateway(opa_engine=opa)

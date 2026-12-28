@@ -53,8 +53,9 @@ image_evidence_valid if {
     input.ai_generated_image_prob <= 0.40
 }
 
-# Deterministic Auto-Approve Rule (Proposal Section 4: valid refund intent, within policy, risk < 0.25, amount < $50)
+# Deterministic Auto-Approve Rule (Proposal Section 4: no prompt injection, valid refund intent, within policy, risk < 0.25, amount < $50)
 allow_auto_approve if {
+    not input.prompt_injection_detected
     input.refund_requested == true
     not input.order_id_mismatch
     within_return_window

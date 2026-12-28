@@ -64,6 +64,8 @@ class OPAPolicyEngine:
             reason = str(policy_input.get("return_reason", "changed_mind"))
             refund_requested = bool(policy_input.get("refund_requested", True))
             order_id_mismatch = bool(policy_input.get("order_id_mismatch", False))
+            prompt_injection_detected = bool(policy_input.get("prompt_injection_detected", False))
+            security_flags = list(policy_input.get("security_flags", []))
             has_tags = bool(policy_input.get("has_original_tags", False))
             price = float(policy_input.get("item_price", 9999.0))
             risk_score = float(policy_input.get("risk_score", 1.0))
@@ -73,9 +75,19 @@ class OPAPolicyEngine:
             violations: List[str] = []
             guardrail_notes: List[str] = []
 
+            # -1. Deterministic Prompt-Injection / Adversarial Override Firewall (SEC-001..005)
+            if prompt_injection_detected:
+                flags_str = ", ".join(security_flags) if security_flags else "Adversarial override pattern"
+                violations.append(
+                    f"SEC-BLOCK Violation: Prompt injection / policy-override attempt blocked ({flags_str})."
+                )
+
             # 0. Intake Intent & Order-ID Cross-Check (POL-000 / POL-001)
-            intent_valid = refund_requested and reason not in ("no_refund_requested", "unclear_intent")
-            if reason == "no_refund_requested" or not refund_requested:
+            intent_valid = (not prompt_injection_detected) and refund_requested and reason not in (
+                "no_refund_requested",
+                "unclear_intent",
+            )
+            if not prompt_injection_detected and (reason == "no_refund_requested" or not refund_requested):
                 if reason == "no_refund_requested":
                     violations.append(
                         "POL-000 Intake Gate: Customer statement indicates satisfaction / no refund requested."

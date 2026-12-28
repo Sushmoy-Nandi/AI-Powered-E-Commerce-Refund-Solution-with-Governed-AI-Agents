@@ -67,7 +67,7 @@ At inference time, [model_registry.py](src/returnguard/utils/model_registry.py) 
 
 ## Streamlit Console & Cloud Deployment
 
-The live interactive 5-tab console is hosted at **[ai-powered-e-commerce-refund-solution-with-governed-ai-agents.streamlit.app](https://ai-powered-e-commerce-refund-solution-with-governed-ai-agents.streamlit.app/)** ([app/streamlit_app.py](app/streamlit_app.py)) and includes Light & Dark UI themes, live 10-stage LangGraph traces (powered by Groq Llama 3.3 70B with automatic local fallback), SHAP feature attributions, a supervisor HITL review queue, holdout model benchmarks (`n = 14,374`), PSI drift telemetry, and cryptographic SHA-256 ledger verification.
+The live interactive 6-tab console is hosted at **[ai-powered-e-commerce-refund-solution-with-governed-ai-agents.streamlit.app](https://ai-powered-e-commerce-refund-solution-with-governed-ai-agents.streamlit.app/)** ([app/streamlit_app.py](app/streamlit_app.py)) and includes Light & Dark UI themes, live 10-stage LangGraph traces (powered by Groq Llama 3.3 70B with automatic local fallback), a **Live Prompt-Injection & Red-Team Security Lab** (verifying 100% guardrail adherence against jailbreaks, CEO spoofing, and `$50`/risk override attacks), SHAP feature attributions, a supervisor HITL review queue, holdout model benchmarks (`n = 14,374`), PSI drift telemetry, and cryptographic SHA-256 ledger verification.
 
 ### Deploy on Streamlit Community Cloud
 

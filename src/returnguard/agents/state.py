@@ -18,6 +18,10 @@ class ReturnPipelineState:
     request: CustomerReturnRequest
     data_quality_passed: bool = True
     data_quality_issues: List[str] = field(default_factory=list)
+    prompt_injection_detected: bool = False
+    security_severity: str = "NONE"
+    security_flags: List[str] = field(default_factory=list)
+    security_evidence: List[str] = field(default_factory=list)
     execution_plan: List[str] = field(default_factory=list)
 
     # Node 3: Intake outputs

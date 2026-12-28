@@ -82,6 +82,8 @@ class GovernedReturnResponse(BaseModel):
     critic_notes: str
     opa_allow_auto: bool
     requires_human_confirmation: bool
+    prompt_injection_detected: bool = False
+    security_flags: List[str] = Field(default_factory=list)
     customer_message: str
     supervisor_summary: str
     shap_top_features: List[Dict[str, Any]]

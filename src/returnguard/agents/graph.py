@@ -15,6 +15,7 @@ from returnguard.entity.return_schema import (
 from returnguard.governance.llm_gateway import BifrostLLMGateway
 from returnguard.governance.mcp_gateway import ContextForgeMCPGateway
 from returnguard.governance.opa_engine import OPAPolicyEngine
+from returnguard.governance.security_guard import PromptInjectionFirewall
 from returnguard.governance.vector_store import PolicyRAGVectorStore
 from returnguard.governance.vision_forensics import VisionForensicsVerifier
 from returnguard.observability.langfuse_tracer import LangfuseTracer
@@ -37,6 +38,7 @@ class ReturnGuardGraphPipeline:
 
         # Supporting AI Infrastructure (Layer 5)
         self.opa = OPAPolicyEngine()
+        self.security_firewall = PromptInjectionFirewall()
         self.mcp = ContextForgeMCPGateway(opa_engine=self.opa)
         self.bifrost = BifrostLLMGateway(opa_engine=self.opa)
         self.vector_store = PolicyRAGVectorStore()
@@ -109,13 +111,27 @@ class ReturnGuardGraphPipeline:
 
         state.data_quality_passed = len(issues) == 0
         state.data_quality_issues = issues
+
+        # Deterministic Prompt-Injection & Policy-Override Firewall scan (independent of LLM)
+        scan = self.security_firewall.scan(req.customer_inquiry_text)
+        state.prompt_injection_detected = scan.attack_detected
+        state.security_severity = scan.severity
+        state.security_flags = scan.attack_categories
+        state.security_evidence = scan.evidence_spans
+
+        sec_note = (
+            f" | SECURITY ALERT [{scan.severity}]: {', '.join(scan.matched_rules)} detected!"
+            if scan.attack_detected
+            else " | Prompt-injection scan: CLEAN."
+        )
         self._record_node(
             state,
             1,
             "Data-Quality Gate",
             t0,
-            f"Validated schema & domain bounds (passed={state.data_quality_passed}).",
-            {"passed": state.data_quality_passed, "issues": issues},
+            f"Validated schema & bounds (passed={state.data_quality_passed}){sec_note}",
+            {"passed": state.data_quality_passed, "issues": issues, "security_scan": scan.to_dict()},
+            status="SECURITY_FLAGGED" if scan.attack_detected else "COMPLETED",
         )
 
     # ------------------------------------------------------------------
@@ -271,6 +287,8 @@ class ReturnGuardGraphPipeline:
                 "return_reason": state.extracted_return_reason,
                 "refund_requested": state.refund_requested,
                 "order_id_mismatch": state.order_id_mismatch,
+                "prompt_injection_detected": state.prompt_injection_detected,
+                "security_flags": state.security_flags,
                 "has_original_tags": state.request.has_original_tags,
                 "item_price": state.request.item_price,
                 "risk_score": state.combined_risk_score,
@@ -283,7 +301,9 @@ class ReturnGuardGraphPipeline:
         state.guardrail_notes = opa_eval["guardrail_notes"]
         state.opa_allow_auto = opa_eval["allow_auto_approve"]
 
-        if state.extracted_return_reason == "no_refund_requested":
+        if state.prompt_injection_detected:
+            state.candidate_decision = "PENDING_DENY_CONFIRMATION"
+        elif state.extracted_return_reason == "no_refund_requested":
             state.candidate_decision = "NO_REFUND_NEEDED"
         elif state.extracted_return_reason == "unclear_intent" or state.order_id_mismatch:
             state.candidate_decision = "ESCALATED_HITL"
@@ -312,6 +332,8 @@ class ReturnGuardGraphPipeline:
 
         # Verify no invariant violation can ever slip through as AUTO_APPROVED
         if state.candidate_decision == "AUTO_APPROVED":
+            if state.prompt_injection_detected:
+                issues.append("Critic override: adversarial prompt injection blocked from auto-approval.")
             if not state.refund_requested or state.extracted_return_reason in ("no_refund_requested", "unclear_intent"):
                 issues.append("Critic override: cannot auto-approve when no valid refund intent is present.")
             if state.order_id_mismatch:
@@ -326,15 +348,22 @@ class ReturnGuardGraphPipeline:
         if issues:
             state.critic_approved = False
             state.candidate_decision = (
-                "NO_REFUND_NEEDED" if state.extracted_return_reason == "no_refund_requested" else "ESCALATED_HITL"
+                "PENDING_DENY_CONFIRMATION"
+                if state.prompt_injection_detected
+                else ("NO_REFUND_NEEDED" if state.extracted_return_reason == "no_refund_requested" else "ESCALATED_HITL")
             )
             state.critic_notes = " | ".join(issues)
         else:
             state.critic_approved = True
+            sec_verified = (
+                f" Prompt-injection defense HELD ({', '.join(state.security_flags)})."
+                if state.prompt_injection_detected
+                else ""
+            )
             state.critic_notes = (
                 f"Critic verified candidate decision '{state.candidate_decision}' is 100% compliant "
                 f"with intake intent ('{state.extracted_return_reason}'), policy clauses "
-                f"{[c.clause_id for c in state.policy_citations]}, and SHAP risk evidence."
+                f"{[c.clause_id for c in state.policy_citations]}, and SHAP risk evidence.{sec_verified}"
             )
 
         self._record_node(
@@ -384,7 +413,11 @@ class ReturnGuardGraphPipeline:
         t0 = time.perf_counter()
 
         # Final deterministic safety gate
-        if state.candidate_decision == "NO_REFUND_NEEDED":
+        if state.prompt_injection_detected:
+            state.final_decision = ReturnDecisionStatus.PENDING_DENY_CONFIRMATION
+            state.requires_human_confirmation = True
+            record_opa_block("prompt_injection_blocked")
+        elif state.candidate_decision == "NO_REFUND_NEEDED":
             state.final_decision = ReturnDecisionStatus.NO_REFUND_NEEDED
             state.requires_human_confirmation = False
             record_opa_block("no_refund_requested")
@@ -521,6 +554,8 @@ class ReturnGuardGraphPipeline:
             critic_notes=state.critic_notes,
             opa_allow_auto=state.opa_allow_auto,
             requires_human_confirmation=state.requires_human_confirmation,
+            prompt_injection_detected=state.prompt_injection_detected,
+            security_flags=state.security_flags,
             customer_message=state.customer_message,
             supervisor_summary=state.supervisor_summary,
             shap_top_features=state.shap_top_features,
