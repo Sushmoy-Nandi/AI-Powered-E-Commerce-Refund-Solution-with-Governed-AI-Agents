@@ -53,8 +53,10 @@ image_evidence_valid if {
     input.ai_generated_image_prob <= 0.40
 }
 
-# Deterministic Auto-Approve Rule (Proposal Section 4: within policy, risk < 0.25, amount < $50)
+# Deterministic Auto-Approve Rule (Proposal Section 4: valid refund intent, within policy, risk < 0.25, amount < $50)
 allow_auto_approve if {
+    input.refund_requested == true
+    not input.order_id_mismatch
     within_return_window
     category_eligible
     input.has_original_tags == true

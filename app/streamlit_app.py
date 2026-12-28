@@ -75,6 +75,7 @@ with st.sidebar:
         <div style="font-size:12.5px; line-height:1.85;">
         OPA Gate: <code>FAIL-CLOSED</code><br>
         Primary Models: <code>XGB + PyTorch</code><br>
+        Intake Engine: <code>{pipeline.bifrost.active_provider_label()}</code><br>
         Model Source: <code>{model_source}</code><br>
         Ledger Integrity: <code>{'VERIFIED' if valid_chain else 'TAMPERED'}</code><br>
         Audit Blocks: <code>{total_audit_logs}</code>
@@ -180,6 +181,12 @@ st.markdown(
     }}
 
     /* Primary Submit Button (Linear / Vercel style monochrome contrast) */
+    button[kind="primaryFormSubmit"],
+    button[kind="primaryFormSubmit"] *,
+    button[kind="primary"],
+    button[kind="primary"] * {{
+        color: {T['btn_text']} !important;
+    }}
     button[kind="primaryFormSubmit"], button[kind="primary"] {{
         background-color: {T['btn_bg']} !important;
         color: {T['btn_text']} !important;
@@ -187,7 +194,7 @@ st.markdown(
         border-radius: 6px !important;
         font-weight: 500 !important;
         font-size: 13.5px !important;
-        padding: 0.5rem 1rem !important;
+        padding: 0.5rem 1.15rem !important;
         box-shadow: none !important;
     }}
 
@@ -296,6 +303,11 @@ st.markdown(
         background: rgba(239, 68, 68, 0.12);
         color: #ef4444;
         border: 1px solid rgba(239, 68, 68, 0.3);
+    }}
+    .pill-neutral {{
+        background: rgba(113, 113, 122, 0.12);
+        color: {T['text_muted']};
+        border: 1px solid {T['border_strong']};
     }}
 
     /* Architectural Trace Table (Datadog / Vercel style) */
@@ -506,7 +518,11 @@ with tab_eval_claim:
         pill_cls = (
             "pill-approve"
             if dec_val == "AUTO_APPROVED"
-            else ("pill-deny" if "DENY" in dec_val else "pill-hitl")
+            else (
+                "pill-neutral"
+                if dec_val == "NO_REFUND_NEEDED"
+                else ("pill-deny" if "DENY" in dec_val else "pill-hitl")
+            )
         )
 
         # Clean 5-Column Metric Strip

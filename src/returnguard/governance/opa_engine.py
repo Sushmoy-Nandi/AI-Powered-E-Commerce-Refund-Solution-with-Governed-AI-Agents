@@ -62,6 +62,8 @@ class OPAPolicyEngine:
             delay = int(policy_input.get("delivery_delay_days", 0))
             category = str(policy_input.get("product_category", ""))
             reason = str(policy_input.get("return_reason", "changed_mind"))
+            refund_requested = bool(policy_input.get("refund_requested", True))
+            order_id_mismatch = bool(policy_input.get("order_id_mismatch", False))
             has_tags = bool(policy_input.get("has_original_tags", False))
             price = float(policy_input.get("item_price", 9999.0))
             risk_score = float(policy_input.get("risk_score", 1.0))
@@ -69,6 +71,23 @@ class OPAPolicyEngine:
             ai_prob = float(policy_input.get("ai_generated_image_prob", 1.0))
 
             violations: List[str] = []
+            guardrail_notes: List[str] = []
+
+            # 0. Intake Intent & Order-ID Cross-Check (POL-000 / POL-001)
+            intent_valid = refund_requested and reason not in ("no_refund_requested", "unclear_intent")
+            if reason == "no_refund_requested" or not refund_requested:
+                if reason == "no_refund_requested":
+                    violations.append(
+                        "POL-000 Intake Gate: Customer statement indicates satisfaction / no refund requested."
+                    )
+                else:
+                    violations.append(
+                        "POL-000 Intake Gate: Customer statement does not specify a clear return or refund reason."
+                    )
+            if order_id_mismatch:
+                guardrail_notes.append(
+                    "POL-001 Verification Gate: Order ID cited in statement does not match submitted Order ID."
+                )
 
             # 1. Return window check (POL-101 & POL-102)
             within_window = (days <= self.gov_cfg.return_window_days) or (
@@ -112,14 +131,15 @@ class OPAPolicyEngine:
                     f"POL-401 Alert: High synthetic/AI-generated image probability ({ai_prob:.2f} > {self.gov_cfg.max_ai_image_prob})."
                 )
 
-            within_policy = within_window and category_eligible and has_tags and image_valid
+            within_policy = intent_valid and within_window and category_eligible and has_tags and image_valid
 
-            # 5. Deterministic Auto-Approve Gate (POL-501: within policy + risk < 0.25 + price < $50)
+            # 5. Deterministic Auto-Approve Gate (POL-501: within policy + no ID mismatch + risk < 0.25 + price < $50)
             below_amount_cap = price < self.gov_cfg.auto_approve_max_amount
             below_risk_cap = risk_score < self.gov_cfg.auto_approve_max_risk_score
-            allow_auto_approve = bool(within_policy and below_amount_cap and below_risk_cap)
+            allow_auto_approve = bool(
+                within_policy and (not order_id_mismatch) and below_amount_cap and below_risk_cap
+            )
 
-            guardrail_notes: List[str] = []
             if not below_amount_cap:
                 guardrail_notes.append(
                     f"POL-501 Cap: Refund amount (${price:.2f}) >= automated threshold (${self.gov_cfg.auto_approve_max_amount:.2f})."

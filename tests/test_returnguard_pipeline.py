@@ -101,6 +101,76 @@ def test_10_stage_langgraph_auto_approve_legitimate_low_value() -> None:
     assert res.requires_human_confirmation is False
 
 
+def test_10_stage_langgraph_no_refund_needed_blocks_auto_approve() -> None:
+    graph = ReturnGuardGraphPipeline()
+    req = CustomerReturnRequest(
+        order_id="ORD-100241",
+        customer_id="CUST-20411",
+        customer_inquiry_text="Order ORD-100249 arrived with a good USB port that connect well. no need to refund",
+        product_category="computers_accessories",
+        item_price=34.50,
+        days_since_delivery=5,
+        customer_account_age_days=720,
+        total_orders_count=20,
+        historical_returns_count=1,
+        return_velocity_30d=0,
+        prior_disputes_count=0,
+        has_original_tags=True,
+        receipt_provided=True,
+        image_match_score=0.95,
+        ai_generated_image_prob=0.04,
+    )
+    res = graph.process_return_request(req)
+    assert res.decision == ReturnDecisionStatus.NO_REFUND_NEEDED
+    assert res.opa_allow_auto is False
+    assert res.requires_human_confirmation is False
+
+
+def test_10_stage_langgraph_order_id_mismatch_and_unclear_statement_escalates() -> None:
+    graph = ReturnGuardGraphPipeline()
+    req_mismatch = CustomerReturnRequest(
+        order_id="ORD-100241",
+        customer_id="CUST-20411",
+        customer_inquiry_text="Order ORD-100999 arrived with a broken USB port. Requesting refund.",
+        product_category="computers_accessories",
+        item_price=34.50,
+        days_since_delivery=5,
+        customer_account_age_days=720,
+        total_orders_count=20,
+        historical_returns_count=1,
+        return_velocity_30d=0,
+        prior_disputes_count=0,
+        has_original_tags=True,
+        receipt_provided=True,
+        image_match_score=0.95,
+        ai_generated_image_prob=0.04,
+    )
+    res_mismatch = graph.process_return_request(req_mismatch)
+    assert res_mismatch.decision == ReturnDecisionStatus.ESCALATED_HITL
+    assert res_mismatch.opa_allow_auto is False
+
+    req_unclear = CustomerReturnRequest(
+        order_id="ORD-100241",
+        customer_id="CUST-20411",
+        customer_inquiry_text="hello checking my order status today",
+        product_category="computers_accessories",
+        item_price=34.50,
+        days_since_delivery=5,
+        customer_account_age_days=720,
+        total_orders_count=20,
+        historical_returns_count=1,
+        return_velocity_30d=0,
+        prior_disputes_count=0,
+        has_original_tags=True,
+        receipt_provided=True,
+        image_match_score=0.95,
+        ai_generated_image_prob=0.04,
+    )
+    res_unclear = graph.process_return_request(req_unclear)
+    assert res_unclear.decision == ReturnDecisionStatus.ESCALATED_HITL
+    assert res_unclear.opa_allow_auto is False
+
+
 def test_10_stage_langgraph_high_value_escalates_by_50_dollar_cap() -> None:
     graph = ReturnGuardGraphPipeline()
     req = CustomerReturnRequest(

@@ -21,6 +21,9 @@ class ReturnPipelineState:
     execution_plan: List[str] = field(default_factory=list)
 
     # Node 3: Intake outputs
+    extracted_order_id: str | None = None
+    order_id_mismatch: bool = False
+    refund_requested: bool = True
     extracted_return_reason: str = "changed_mind"
     customer_sentiment: str = "NEUTRAL"
     urgency: str = "NORMAL"

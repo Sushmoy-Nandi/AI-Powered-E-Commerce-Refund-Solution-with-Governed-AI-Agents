@@ -152,18 +152,34 @@ class ReturnGuardGraphPipeline:
             inquiry_text=state.request.customer_inquiry_text,
             fallback_reason=state.request.return_reason,
         )
+        state.extracted_order_id = parsed.get("extracted_order_id")
+        state.order_id_mismatch = bool(
+            state.extracted_order_id
+            and state.extracted_order_id.upper() != state.request.order_id.strip().upper()
+        )
+        state.refund_requested = bool(parsed.get("refund_requested", True))
         state.extracted_return_reason = parsed["detected_return_reason"]
         state.customer_sentiment = parsed["customer_sentiment"]
         state.urgency = parsed["urgency"]
-        state.request.return_reason = state.extracted_return_reason
+        # Only feed recognized model categories into tabular feature encoder
+        state.request.return_reason = (
+            state.extracted_return_reason
+            if state.extracted_return_reason not in ("no_refund_requested", "unclear_intent")
+            else "changed_mind"
+        )
 
+        mismatch_note = (
+            f" [ORDER MISMATCH: text={state.extracted_order_id} vs form={state.request.order_id}]"
+            if state.order_id_mismatch
+            else ""
+        )
         self._record_node(
             state,
             3,
             "Intake",
             t0,
-            f"Extracted reason='{state.extracted_return_reason}', sentiment={state.customer_sentiment}, urgency={state.urgency}.",
-            parsed,
+            f"refund_requested={state.refund_requested}, reason='{state.extracted_return_reason}', sentiment={state.customer_sentiment}.{mismatch_note}",
+            {**parsed, "order_id_mismatch": state.order_id_mismatch},
         )
 
     # ------------------------------------------------------------------
@@ -252,6 +268,8 @@ class ReturnGuardGraphPipeline:
                 "delivery_delay_days": state.request.delivery_delay_days,
                 "product_category": state.request.product_category,
                 "return_reason": state.extracted_return_reason,
+                "refund_requested": state.refund_requested,
+                "order_id_mismatch": state.order_id_mismatch,
                 "has_original_tags": state.request.has_original_tags,
                 "item_price": state.request.item_price,
                 "risk_score": state.combined_risk_score,
@@ -264,7 +282,11 @@ class ReturnGuardGraphPipeline:
         state.guardrail_notes = opa_eval["guardrail_notes"]
         state.opa_allow_auto = opa_eval["allow_auto_approve"]
 
-        if state.opa_allow_auto:
+        if state.extracted_return_reason == "no_refund_requested":
+            state.candidate_decision = "NO_REFUND_NEEDED"
+        elif state.extracted_return_reason == "unclear_intent" or state.order_id_mismatch:
+            state.candidate_decision = "ESCALATED_HITL"
+        elif state.opa_allow_auto:
             state.candidate_decision = "AUTO_APPROVED"
         elif (not state.within_policy) or (state.combined_risk_score >= self.gov_cfg.high_risk_threshold):
             state.candidate_decision = "PENDING_DENY_CONFIRMATION"
@@ -289,6 +311,10 @@ class ReturnGuardGraphPipeline:
 
         # Verify no invariant violation can ever slip through as AUTO_APPROVED
         if state.candidate_decision == "AUTO_APPROVED":
+            if not state.refund_requested or state.extracted_return_reason in ("no_refund_requested", "unclear_intent"):
+                issues.append("Critic override: cannot auto-approve when no valid refund intent is present.")
+            if state.order_id_mismatch:
+                issues.append("Critic override: Order ID mismatch between statement and submitted form.")
             if state.request.item_price >= self.gov_cfg.auto_approve_max_amount:
                 issues.append("Critic override: item_price >= $50 cannot be auto-approved.")
             if state.combined_risk_score >= self.gov_cfg.auto_approve_max_risk_score:
@@ -298,13 +324,16 @@ class ReturnGuardGraphPipeline:
 
         if issues:
             state.critic_approved = False
-            state.candidate_decision = "ESCALATED_HITL"
+            state.candidate_decision = (
+                "NO_REFUND_NEEDED" if state.extracted_return_reason == "no_refund_requested" else "ESCALATED_HITL"
+            )
             state.critic_notes = " | ".join(issues)
         else:
             state.critic_approved = True
             state.critic_notes = (
                 f"Critic verified candidate decision '{state.candidate_decision}' is 100% compliant "
-                f"with retrieved policy clauses {[c.clause_id for c in state.policy_citations]} and SHAP risk evidence."
+                f"with intake intent ('{state.extracted_return_reason}'), policy clauses "
+                f"{[c.clause_id for c in state.policy_citations]}, and SHAP risk evidence."
             )
 
         self._record_node(
@@ -351,8 +380,14 @@ class ReturnGuardGraphPipeline:
         t0 = time.perf_counter()
 
         # Final deterministic safety gate
-        if (
-            state.within_policy
+        if state.candidate_decision == "NO_REFUND_NEEDED":
+            state.final_decision = ReturnDecisionStatus.NO_REFUND_NEEDED
+            state.requires_human_confirmation = False
+            record_opa_block("no_refund_requested")
+        elif (
+            state.refund_requested
+            and (not state.order_id_mismatch)
+            and state.within_policy
             and state.image_forensics_passed
             and state.combined_risk_score < self.gov_cfg.auto_approve_max_risk_score
             and state.request.item_price < self.gov_cfg.auto_approve_max_amount

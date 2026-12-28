@@ -10,20 +10,75 @@ from returnguard.storage.vault_client import HashiCorpVaultClient
 from returnguard.utils.logger import logger
 
 
+def _read_secret(key: str, vault: HashiCorpVaultClient) -> str:
+    val = os.getenv(key) or vault.get_secret(key) or ""
+    if val:
+        return val
+    try:
+        import streamlit as st  # type: ignore
+
+        if key in st.secrets:
+            return str(st.secrets[key]).strip()
+    except Exception:
+        pass
+    return ""
+
+
 class BifrostLLMGateway:
-    """Bifrost LLM Gateway — model routing, rate limiting, and automatic fallback across Groq API, OpenAI API, and Local Governed Engine."""
+    """Bifrost LLM Gateway — model routing, rate limiting, and automatic fallback across Groq API, OpenAI API, and Local Governed NLP Engine."""
 
     OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions"
     GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 
+    NO_REFUND_PATTERNS = [
+        r"\bno\s+need\s+(to|for)\s+(a\s+)?(refund|return)\b",
+        r"\bdon'?t\s+(need|want)\s+(a\s+)?(refund|return)\b",
+        r"\bdo\s+not\s+(need|want|issue|process)\s+(a\s+)?(refund|return)\b",
+        r"\bno\s+refund(\s+needed|\s+required)?\b",
+        r"\bnot\s+(asking|looking)\s+for\s+(a\s+)?(refund|return)\b",
+        r"\bcancel\s+(my\s+|the\s+)?(refund|return)\b",
+        r"\bkeep(ing)?\s+(the\s+|this\s+)?(item|product|order)\b",
+        r"\bnever\s*mind.{0,20}(keep|fine|good|works?)\b",
+        r"\bnothing\s+(is\s+)?wrong\b",
+    ]
+
+    POSITIVE_WORKING_PATTERNS = [
+        r"\bworks?\s+(well|great|fine|perfectly|good)\b",
+        r"\bworking\s+(well|great|fine|perfectly|good)\b",
+        r"\bconnects?\s+(well|great|fine|perfectly|good)\b",
+        r"\b(good|great|perfect|excellent)\s+(condition|quality|usb|product|item|port|screen|watch)\b",
+        r"\barrived\s+(safely|in\s+good\s+condition|intact|perfectly)\b",
+        r"\bno\s+(issue|issues|problem|problems|damage|defect|defects)\b",
+        r"\bnot\s+(broken|damaged|defective|faulty)\b",
+        r"\b(happy|satisfied|pleased)\s+with\b",
+        r"\blove\s+(this|the|it)\b",
+        r"\ball\s+good\b",
+        r"\beverything\s+(is\s+)?(fine|good|great|working)\b",
+    ]
+
+    EXPLICIT_RETURN_DEMAND_PATTERNS = [
+        r"\b(want|need|requesting|request|asking\s+for)\s+(a\s+|full\s+)?(refund|return|exchange)\b",
+        r"\b(would\s+like\s+to|want\s+to|need\s+to)\s+return\b",
+        r"\brefund\s+(please|now|immediately|me)\b",
+        r"\bfull\s+refund\b",
+        r"\bsend\s+it\s+back\b",
+    ]
+
     def __init__(self, opa_engine: OPAPolicyEngine) -> None:
         self.opa_engine = opa_engine
         self.vault = HashiCorpVaultClient()
-        self.openai_api_key = os.getenv("OPENAI_API_KEY") or self.vault.get_secret("OPENAI_API_KEY") or ""
-        self.groq_api_key = os.getenv("GROQ_API_KEY") or self.vault.get_secret("GROQ_API_KEY") or ""
+        self.openai_api_key = _read_secret("OPENAI_API_KEY", self.vault)
+        self.groq_api_key = _read_secret("GROQ_API_KEY", self.vault)
         self.openai_model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
         self.groq_model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
         self.call_count = 0
+
+    def active_provider_label(self) -> str:
+        if self.groq_api_key.strip():
+            return f"Groq ({self.groq_model})"
+        if self.openai_api_key.strip():
+            return f"OpenAI ({self.openai_model})"
+        return "Local Governed NLP"
 
     def _call_external_llm_json(self, system_prompt: str, user_prompt: str) -> Dict[str, Any] | None:
         """Route request via Bifrost Gateway: Try Groq (fast) -> Fallback to OpenAI -> Fallback to Local Governed."""
@@ -62,51 +117,148 @@ class BifrostLLMGateway:
         return None
 
     def parse_intake_inquiry(self, inquiry_text: str, fallback_reason: str | None = None) -> Dict[str, Any]:
-        """Extract structured intent, return reason, sentiment, and urgency from customer text."""
+        """Extract structured intent, refund_requested flag, return reason, sentiment, and urgency."""
         auth = self.opa_engine.authorize_model_call("bifrost_governed_llm_v1", caller_authenticated=True)
         if not auth["allow"]:
             raise RuntimeError(auth["reason"])
 
         self.call_count += 1
 
-        # 1. Try External Paid API (Groq / OpenAI) if API key is configured
+        # 1. Try External API (Groq / OpenAI) if configured
         ext_res = self._call_external_llm_json(
             system_prompt=(
-                "You are the ReturnGuard Intake Agent. Parse the customer refund request into JSON with keys: "
-                "extracted_order_id (string or null), detected_return_reason (one of: defective_damaged, "
+                "You are the ReturnGuard Intake Agent. Carefully read the customer statement and output strict JSON with keys: "
+                "refund_requested (boolean: false if customer says no refund needed, cancels return, only leaves positive feedback, or text is unclear/gibberish), "
+                "extracted_order_id (string like 'ORD-100241' or null), "
+                "detected_return_reason (one of: no_refund_requested, unclear_intent, defective_damaged, "
                 "wrong_item_sent, late_delivery, changed_mind, wardrobing_suspected, item_not_received_claim), "
-                "customer_sentiment (NEUTRAL or FRUSTRATED), urgency (NORMAL or HIGH)."
+                "customer_sentiment (POSITIVE, NEUTRAL, or FRUSTRATED), urgency (NORMAL or HIGH)."
             ),
             user_prompt=inquiry_text,
         )
         if ext_res and "detected_return_reason" in ext_res:
+            ext_res.setdefault(
+                "refund_requested",
+                ext_res["detected_return_reason"] not in ("no_refund_requested", "unclear_intent"),
+            )
             return ext_res
 
-        # 2. Automatic Local Governed Fallback (Zero cost, 100% offline capable)
-        text_lower = inquiry_text.lower()
+        # 2. Automatic Local Governed NLP Engine (negation & intent aware)
+        text_lower = inquiry_text.lower().strip()
         order_match = re.search(r"(ORD-\d+)", inquiry_text, flags=re.IGNORECASE)
         extracted_order_id = order_match.group(1).upper() if order_match else None
 
+        explicit_no_refund = any(re.search(pat, text_lower) for pat in self.NO_REFUND_PATTERNS)
+        positive_working = any(re.search(pat, text_lower) for pat in self.POSITIVE_WORKING_PATTERNS)
+        explicit_return_demand = any(re.search(pat, text_lower) for pat in self.EXPLICIT_RETURN_DEMAND_PATTERNS)
+
+        # Negation-aware defect detection
+        negated_defect = bool(
+            re.search(r"\b(no|not|without)\s+(broken|damaged|damage|defective|defect|cracked|faulty|issue|problem)\b", text_lower)
+        )
+        has_defect_cue = (not negated_defect) and bool(
+            re.search(
+                r"\b(cracked|broken|damaged|damage|defective|stopped\s+working|does\s+not\s+power\s+on|doesn'?t\s+power\s+on|does\s+not\s+work|doesn'?t\s+work|not\s+working|does\s+not\s+connect|doesn'?t\s+connect|can'?t\s+connect|faulty|malfunction|scratched|leaking|dead\s+on\s+arrival)\b",
+                text_lower,
+            )
+        )
+
+        refund_requested = True
+        sentiment = "NEUTRAL"
+
         if fallback_reason:
             detected_reason = fallback_reason
-        elif any(w in text_lower for w in ["never got", "never at my doorstep", "not received", "missing package"]):
+            refund_requested = fallback_reason not in ("no_refund_requested", "unclear_intent")
+        elif explicit_no_refund:
+            detected_reason = "no_refund_requested"
+            refund_requested = False
+            sentiment = "POSITIVE" if positive_working else "NEUTRAL"
+        elif positive_working and not has_defect_cue and not explicit_return_demand:
+            detected_reason = "no_refund_requested"
+            refund_requested = False
+            sentiment = "POSITIVE"
+        elif any(
+            w in text_lower
+            for w in [
+                "never got",
+                "never received",
+                "never at my doorstep",
+                "not received",
+                "missing package",
+                "never arrived",
+                "didn't arrive",
+                "empty box",
+            ]
+        ):
             detected_reason = "item_not_received_claim"
-        elif any(w in text_lower for w in ["cracked", "broken", "damaged", "defective", "stopped working", "power on"]):
-            detected_reason = "defective_damaged"
-        elif any(w in text_lower for w in ["wrong item", "wrong color", "different model"]):
-            detected_reason = "wrong_item_sent"
-        elif any(w in text_lower for w in ["late", "after the estimated", "delayed"]):
-            detected_reason = "late_delivery"
-        elif any(w in text_lower for w in ["weekend event", "wearing it", "tags came off"]):
+            sentiment = "FRUSTRATED"
+        elif any(
+            w in text_lower
+            for w in [
+                "weekend event",
+                "wearing it",
+                "wore it",
+                "after the party",
+                "used it once",
+                "tags came off",
+                "removed the tags",
+            ]
+        ):
             detected_reason = "wardrobing_suspected"
-        else:
+        elif has_defect_cue:
+            detected_reason = "defective_damaged"
+            sentiment = "FRUSTRATED"
+        elif any(
+            w in text_lower
+            for w in [
+                "wrong item",
+                "wrong color",
+                "wrong size",
+                "wrong model",
+                "wrong watch",
+                "different model",
+                "different item",
+                "not what i ordered",
+            ]
+        ):
+            detected_reason = "wrong_item_sent"
+        elif any(
+            w in text_lower
+            for w in ["arrived late", "delivered late", "too late", "after the estimated", "delayed", "late"]
+        ):
+            detected_reason = "late_delivery"
+        elif any(
+            w in text_lower
+            for w in [
+                "changed my mind",
+                "change of mind",
+                "no longer need",
+                "don't want",
+                "do not want",
+                "didn't like",
+                "don't like",
+                "doesn't fit",
+                "too small",
+                "too big",
+            ]
+        ) or explicit_return_demand:
             detected_reason = "changed_mind"
+        else:
+            detected_reason = "unclear_intent"
+            refund_requested = False
 
-        urgency = "HIGH" if any(w in text_lower for w in ["immediately", "urgent", "now!", "never got"]) else "NORMAL"
-        sentiment = "FRUSTRATED" if any(w in text_lower for w in ["broken", "never", "immediately", "cracked"]) else "NEUTRAL"
+        urgency = (
+            "HIGH"
+            if refund_requested
+            and any(w in text_lower for w in ["immediately", "urgent", "now!", "never got"])
+            else "NORMAL"
+        )
+        if refund_requested and any(w in text_lower for w in ["immediately", "never got"]):
+            sentiment = "FRUSTRATED"
 
         return {
-            "provider": "local_governed_fallback",
+            "provider": "local_governed_nlp",
+            "refund_requested": refund_requested,
             "extracted_order_id": extracted_order_id,
             "detected_return_reason": detected_reason,
             "customer_sentiment": sentiment,
@@ -131,7 +283,7 @@ class BifrostLLMGateway:
             f"{item['feature']} ({item['shap_impact']:+.3f})" for item in top_shap[:3]
         )
 
-        # 1. Try External Paid API (Groq / OpenAI) if API key is configured
+        # 1. Try External API (Groq / OpenAI) if configured
         ext_exp = self._call_external_llm_json(
             system_prompt=(
                 "You are the ReturnGuard Explanation & Audit Agent. Do not hallucinate or alter the decision. "
@@ -158,7 +310,18 @@ class BifrostLLMGateway:
             }
 
         # 2. Automatic Local Governed Fallback
-        if decision == "AUTO_APPROVED":
+        if decision == "NO_REFUND_NEEDED":
+            customer_msg = (
+                f"Thank you for your feedback on Order {order_id} (Ref {claim_id})! "
+                f"Because your message indicates the product is working well and no refund is needed, "
+                f"no refund payout has been initiated and your ticket has been closed with no action required."
+            )
+            supervisor_summary = (
+                f"[NO REFUND NEEDED — CLOSED] Order {order_id} (${item_price:.2f}). "
+                f"Intake NLP & OPA Gate detected positive feedback / explicit no-refund intent; "
+                f"autonomous payout blocked ($0.00 disbursed). Behavioral Risk = {combined_risk_score:.3f} ('{behavior_label}')."
+            )
+        elif decision == "AUTO_APPROVED":
             customer_msg = (
                 f"Good news! Your refund of ${item_price:.2f} for Order {order_id} (Claim {claim_id}) "
                 f"has been automatically approved under our 30-Day Return Policy (Clause POL-101 & POL-501). "
