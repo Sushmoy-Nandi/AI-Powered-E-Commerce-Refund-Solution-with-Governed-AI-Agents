@@ -1,13 +1,14 @@
 # ReturnGuard: AI-Powered E-Commerce Refund Solution with Governed AI Agents
 
+[![Live Demo](https://img.shields.io/badge/demo-Streamlit_Live-2563eb)](https://ai-powered-e-commerce-refund-solution-with-governed-ai-agents.streamlit.app/)
+[![Kaggle Notebook](https://img.shields.io/badge/training-Kaggle_T4_GPU-20beff)](https://www.kaggle.com/code/sushmoynandi/returnguard-olist-gpu-training)
 [![Models Release](https://img.shields.io/badge/models-GitHub_Release_v1.0-18181b)](https://github.com/Sushmoy-Nandi/AI-Powered-E-Commerce-Refund-Solution-with-Governed-AI-Agents/releases/tag/v1.0)
-[![Streamlit App](https://img.shields.io/badge/console-Streamlit_Ready-2563eb)](app/streamlit_app.py)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-059669)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-52525b)](LICENSE)
 
 **Author:** Sushmoy Nandi (`CS-2203070`) · Department of Computer Science and Engineering (CSE), National Institute of Textile Engineering and Research (NITER)
 
-ReturnGuard is an end-to-end **governed multi-agent e-commerce return and refund adjudication platform** built on a modular ML/DL MLOps lifecycle. It pairs classical tabular classifiers (**Logistic Regression**, **Random Forest**, **XGBoost**) and a **PyTorch deep residual tabular network (`ReturnRiskNet`)** with deterministic **Open Policy Agent (OPA)** guardrails, policy **Vector RAG**, local **SHAP** explanations, **PSI / KS-Test** drift monitoring, and a **SHA-256 hash-chained append-only audit ledger**.
+ReturnGuard is an end-to-end **governed multi-agent e-commerce return and refund adjudication platform** built on a modular ML/DL MLOps lifecycle. Try the trained models live in the **[ReturnGuard Streamlit Console](https://ai-powered-e-commerce-refund-solution-with-governed-ai-agents.streamlit.app/)** or inspect the full 95,823-order **Kaggle GPU (T4 x2)** training run in the **[public Kaggle notebook](https://www.kaggle.com/code/sushmoynandi/returnguard-olist-gpu-training)**. It pairs classical tabular classifiers (**Logistic Regression**, **Random Forest**, **XGBoost**) and a **PyTorch deep residual tabular network (`ReturnRiskNet`)** with deterministic **Open Policy Agent (OPA)** guardrails, policy **Vector RAG**, local **SHAP** explanations, **PSI / KS-Test** drift monitoring, and a **SHA-256 hash-chained append-only audit ledger**.
 
 ---
 
@@ -66,7 +67,7 @@ At inference time, [model_registry.py](src/returnguard/utils/model_registry.py) 
 
 ## Streamlit Console & Cloud Deployment
 
-The interactive 5-tab console ([app/streamlit_app.py](app/streamlit_app.py)) includes Light & Dark UI themes, live 10-stage LangGraph traces, SHAP feature attributions, a supervisor HITL review queue, holdout model benchmarks, PSI drift telemetry, and cryptographic SHA-256 ledger verification.
+The live interactive 5-tab console is hosted at **[ai-powered-e-commerce-refund-solution-with-governed-ai-agents.streamlit.app](https://ai-powered-e-commerce-refund-solution-with-governed-ai-agents.streamlit.app/)** ([app/streamlit_app.py](app/streamlit_app.py)) and includes Light & Dark UI themes, live 10-stage LangGraph traces (powered by Groq Llama 3.3 70B with automatic local fallback), SHAP feature attributions, a supervisor HITL review queue, holdout model benchmarks (`n = 14,374`), PSI drift telemetry, and cryptographic SHA-256 ledger verification.
 
 ### Deploy on Streamlit Community Cloud
 
