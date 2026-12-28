@@ -1,0 +1,144 @@
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: returnguard-keycloak
+    command: start-dev
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin_password
+    ports:
+      - "8080:8080"
+
+  fastapi-backend:
+    build: .
+    container_name: returnguard-fastapi
+    command: uvicorn returnguard.api.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONPATH=/app/src
+      - KEYCLOAK_ISSUER=http://keycloak:8080/realms/returnguard
+      - POSTGRES_URL=postgresql+asyncpg://returnguard:returnguard_secret@postgres:5432/returnguard
+      - REDIS_URL=redis://redis:6379/0
+      - QDRANT_URL=http://qdrant:6333
+      - OPA_URL=http://opa:8181/v1/data/returnguard/governance
+      - MINIO_ENDPOINT=minio:9000
+      - MAILHOG_HOST=mailhog
+      - VAULT_ADDR=http://vault:8200
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./data:/app/data
+    depends_on:
+      - postgres
+      - redis
+      - opa
+      - qdrant
+      - minio
+      - mailhog
+      - vault
+
+  arq-worker:
+    build: .
+    container_name: returnguard-arq-worker
+    command: python -c "from returnguard.worker.arq_worker import RedisArqWorkerQueue; w = RedisArqWorkerQueue(); print('arq Worker ready on Redis')"
+    environment:
+      - PYTHONPATH=/app/src
+      - REDIS_URL=redis://redis:6379/0
+      - POSTGRES_URL=postgresql+asyncpg://returnguard:returnguard_secret@postgres:5432/returnguard
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./data:/app/data
+    depends_on:
+      - redis
+      - postgres
+
+  streamlit-portal:
+    build: .
+    container_name: returnguard-streamlit
+    command: streamlit run app/streamlit_app.py --server.port=8501 --server.address=0.0.0.0
+    ports:
+      - "8501:8501"
+    environment:
+      - PYTHONPATH=/app/src
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./data:/app/data
+    depends_on:
+      - fastapi-backend
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: returnguard-postgres
+    environment:
+      POSTGRES_USER: returnguard
+      POSTGRES_PASSWORD: returnguard_secret
+      POSTGRES_DB: returnguard
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    container_name: returnguard-redis
+    ports:
+      - "6379:6379"
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: returnguard-qdrant
+    ports:
+      - "6333:6333"
+
+  opa:
+    image: openpolicyagent/opa:latest
+    container_name: returnguard-opa
+    command:
+      - "run"
+      - "--server"
+      - "--addr=0.0.0.0:8181"
+      - "/policies/return_governance.rego"
+    volumes:
+      - ./configs/opa:/policies:ro
+    ports:
+      - "8181:8181"
+
+  minio:
+    image: minio/minio:latest
+    container_name: returnguard-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin_password
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: returnguard-mailhog
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  vault:
+    image: hashicorp/vault:latest
+    container_name: returnguard-vault
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: returnguard-dev-token
+    ports:
+      - "8200:8200"
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: returnguard-prometheus
+    volumes:
+      - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: returnguard-grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus

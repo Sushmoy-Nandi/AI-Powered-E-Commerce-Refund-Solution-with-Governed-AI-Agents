@@ -1,0 +1,157 @@
+{
+  "is_model_accepted": true,
+  "selected_primary_model": "Logistic Regression",
+  "thresholds": {
+    "min_f1_threshold": 0.8,
+    "min_roc_auc_threshold": 0.85
+  },
+  "test_split_size": 600,
+  "models": {
+    "Logistic Regression": {
+      "accuracy": 0.9767,
+      "precision": 0.9748,
+      "recall": 0.9667,
+      "f1_score": 0.9707,
+      "roc_auc": 0.9728,
+      "pr_auc": 0.97,
+      "brier_score": 0.0246,
+      "batch_latency_ms": 0.98,
+      "per_sample_latency_ms": 0.0016,
+      "confusion_matrix": [
+        [
+          354,
+          6
+        ],
+        [
+          8,
+          232
+        ]
+      ]
+    },
+    "Random Forest": {
+      "accuracy": 0.9767,
+      "precision": 0.9748,
+      "recall": 0.9667,
+      "f1_score": 0.9707,
+      "roc_auc": 0.979,
+      "pr_auc": 0.977,
+      "brier_score": 0.0233,
+      "batch_latency_ms": 125.47,
+      "per_sample_latency_ms": 0.2091,
+      "confusion_matrix": [
+        [
+          354,
+          6
+        ],
+        [
+          8,
+          232
+        ]
+      ]
+    },
+    "XGBoost": {
+      "accuracy": 0.9767,
+      "precision": 0.9748,
+      "recall": 0.9667,
+      "f1_score": 0.9707,
+      "roc_auc": 0.9806,
+      "pr_auc": 0.9732,
+      "brier_score": 0.0229,
+      "batch_latency_ms": 3.56,
+      "per_sample_latency_ms": 0.0059,
+      "confusion_matrix": [
+        [
+          354,
+          6
+        ],
+        [
+          8,
+          232
+        ]
+      ]
+    },
+    "PyTorch Deep ReturnRiskNet": {
+      "accuracy": 0.9767,
+      "precision": 0.9748,
+      "recall": 0.9667,
+      "f1_score": 0.9707,
+      "roc_auc": 0.9767,
+      "pr_auc": 0.955,
+      "brier_score": 0.0236,
+      "batch_latency_ms": 6.23,
+      "per_sample_latency_ms": 0.0104,
+      "confusion_matrix": [
+        [
+          354,
+          6
+        ],
+        [
+          8,
+          232
+        ]
+      ]
+    }
+  },
+  "top_shap_features": [
+    {
+      "feature": "return_to_order_ratio",
+      "mean_abs_shap": 2.9844
+    },
+    {
+      "feature": "ai_generated_image_prob",
+      "mean_abs_shap": 0.4415
+    },
+    {
+      "feature": "return_velocity_30d",
+      "mean_abs_shap": 0.3649
+    },
+    {
+      "feature": "image_match_score",
+      "mean_abs_shap": 0.3234
+    },
+    {
+      "feature": "freight_value",
+      "mean_abs_shap": 0.305
+    },
+    {
+      "feature": "delivery_delay_days",
+      "mean_abs_shap": 0.2824
+    },
+    {
+      "feature": "days_since_delivery",
+      "mean_abs_shap": 0.2815
+    },
+    {
+      "feature": "total_orders_count",
+      "mean_abs_shap": 0.2365
+    },
+    {
+      "feature": "customer_account_age_days",
+      "mean_abs_shap": 0.2122
+    },
+    {
+      "feature": "price_to_category_ratio",
+      "mean_abs_shap": 0.1907
+    },
+    {
+      "feature": "item_price",
+      "mean_abs_shap": 0.1429
+    },
+    {
+      "feature": "prior_disputes_count",
+      "mean_abs_shap": 0.1155
+    },
+    {
+      "feature": "has_original_tags",
+      "mean_abs_shap": 0.1067
+    },
+    {
+      "feature": "review_score",
+      "mean_abs_shap": 0.1059
+    },
+    {
+      "feature": "payment_type_credit_card",
+      "mean_abs_shap": 0.1006
+    }
+  ]
+}

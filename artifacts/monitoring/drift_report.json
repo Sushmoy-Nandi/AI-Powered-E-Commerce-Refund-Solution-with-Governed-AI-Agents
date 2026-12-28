@@ -1,0 +1,140 @@
+{
+  "overall_drift_detected": false,
+  "max_feature_psi": 0.02383,
+  "prediction_psi_normal_stream": 0.01088,
+  "prediction_psi_holiday_surge_stream": 0.35973,
+  "drifted_features": [],
+  "thresholds": {
+    "psi_warning": 0.1,
+    "psi_critical": 0.25,
+    "ks_alpha": 0.05
+  },
+  "feature_metrics": {
+    "item_price": {
+      "psi_normal_stream": 0.00612,
+      "psi_holiday_surge_stream": 0.21671,
+      "ks_statistic": 0.0227,
+      "ks_p_value": 0.95533,
+      "ref_mean": 61.3773,
+      "cur_mean": 59.297,
+      "status": "STABLE"
+    },
+    "freight_value": {
+      "psi_normal_stream": 0.00426,
+      "psi_holiday_surge_stream": 0.00426,
+      "ks_statistic": 0.0279,
+      "ks_p_value": 0.82752,
+      "ref_mean": 7.431,
+      "cur_mean": 7.1583,
+      "status": "STABLE"
+    },
+    "days_since_delivery": {
+      "psi_normal_stream": 0.01056,
+      "psi_holiday_surge_stream": 0.01056,
+      "ks_statistic": 0.0301,
+      "ks_p_value": 0.7496,
+      "ref_mean": 20.15,
+      "cur_mean": 20.12,
+      "status": "STABLE"
+    },
+    "delivery_delay_days": {
+      "psi_normal_stream": 0.01263,
+      "psi_holiday_surge_stream": 0.01263,
+      "ks_statistic": 0.0489,
+      "ks_p_value": 0.18169,
+      "ref_mean": 3.475,
+      "cur_mean": 3.9,
+      "status": "STABLE"
+    },
+    "customer_account_age_days": {
+      "psi_normal_stream": 0.0114,
+      "psi_holiday_surge_stream": 0.0114,
+      "ks_statistic": 0.0267,
+      "ks_p_value": 0.86438,
+      "ref_mean": 593.2539,
+      "cur_mean": 578.0517,
+      "status": "STABLE"
+    },
+    "total_orders_count": {
+      "psi_normal_stream": 0.02225,
+      "psi_holiday_surge_stream": 0.02225,
+      "ks_statistic": 0.0207,
+      "ks_p_value": 0.98102,
+      "ref_mean": 14.5707,
+      "cur_mean": 14.455,
+      "status": "STABLE"
+    },
+    "historical_returns_count": {
+      "psi_normal_stream": 0.00468,
+      "psi_holiday_surge_stream": 0.00468,
+      "ks_statistic": 0.0171,
+      "ks_p_value": 0.99821,
+      "ref_mean": 2.6046,
+      "cur_mean": 2.6033,
+      "status": "STABLE"
+    },
+    "return_to_order_ratio": {
+      "psi_normal_stream": 0.00418,
+      "psi_holiday_surge_stream": 0.00418,
+      "ks_statistic": 0.0213,
+      "ks_p_value": 0.97492,
+      "ref_mean": 0.2834,
+      "cur_mean": 0.2838,
+      "status": "STABLE"
+    },
+    "return_velocity_30d": {
+      "psi_normal_stream": 0.00708,
+      "psi_holiday_surge_stream": 5.50841,
+      "ks_statistic": 0.0196,
+      "ks_p_value": 0.98927,
+      "ref_mean": 1.9736,
+      "cur_mean": 2.0183,
+      "status": "STABLE"
+    },
+    "prior_disputes_count": {
+      "psi_normal_stream": 0.00269,
+      "psi_holiday_surge_stream": 0.00269,
+      "ks_statistic": 0.0114,
+      "ks_p_value": 1.0,
+      "ref_mean": 0.8029,
+      "cur_mean": 0.8017,
+      "status": "STABLE"
+    },
+    "review_score": {
+      "psi_normal_stream": 0.00644,
+      "psi_holiday_surge_stream": 0.00644,
+      "ks_statistic": 0.0289,
+      "ks_p_value": 0.79167,
+      "ref_mean": 2.1771,
+      "cur_mean": 2.1483,
+      "status": "STABLE"
+    },
+    "price_to_category_ratio": {
+      "psi_normal_stream": 0.00751,
+      "psi_holiday_surge_stream": 0.00751,
+      "ks_statistic": 0.0251,
+      "ks_p_value": 0.9064,
+      "ref_mean": 1.3935,
+      "cur_mean": 1.3435,
+      "status": "STABLE"
+    },
+    "image_match_score": {
+      "psi_normal_stream": 0.01783,
+      "psi_holiday_surge_stream": 0.01783,
+      "ks_statistic": 0.0333,
+      "ks_p_value": 0.63025,
+      "ref_mean": 0.7274,
+      "cur_mean": 0.7261,
+      "status": "STABLE"
+    },
+    "ai_generated_image_prob": {
+      "psi_normal_stream": 0.02383,
+      "psi_holiday_surge_stream": 5.92058,
+      "ks_statistic": 0.0399,
+      "ks_p_value": 0.40141,
+      "ref_mean": 0.2517,
+      "cur_mean": 0.2595,
+      "status": "STABLE"
+    }
+  }
+}

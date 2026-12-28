@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "returnguard-fastapi"
+    metrics_path: "/metrics"
+    static_configs:
+      - targets: ["fastapi-backend:8000", "localhost:8000"]
+
+  - job_name: "returnguard-worker"
+    static_configs:
+      - targets: ["arq-worker:8001"]
+
+  - job_name: "opa-policy-engine"
+    static_configs:
+      - targets: ["opa:8181"]

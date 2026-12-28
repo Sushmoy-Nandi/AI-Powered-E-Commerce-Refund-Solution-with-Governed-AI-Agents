@@ -1,0 +1,48 @@
+# Python / virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.cache/
+.venv/
+venv/
+dist/
+build/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Raw & processed datasets (keep .gitkeep)
+data/raw/*
+!data/raw/.gitkeep
+data/interim/*
+!data/interim/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Trained model binaries hosted on GitHub Releases (keep .gitkeep & JSON metadata)
+*.pkl
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.joblib
+*.zip
+*.part
+
+# Runtime databases, logs, and transient local service storage
+*.db
+*.db-journal
+logs/
+artifacts/audit/
+artifacts/mailhog/
+artifacts/minio_bucket/
+artifacts/observability/
+
+# Local secrets & IDE/OS files
+.env
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

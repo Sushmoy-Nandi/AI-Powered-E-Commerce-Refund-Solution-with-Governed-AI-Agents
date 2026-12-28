@@ -1,0 +1,50 @@
+{
+  "validation_status": true,
+  "quality_score": 1.0,
+  "total_rows": 4000,
+  "total_columns": 24,
+  "missing_required_columns": [],
+  "high_null_columns": [],
+  "domain_constraint_checks": {
+    "positive_item_price": true,
+    "non_negative_days_since_delivery": true,
+    "valid_image_match_score": true,
+    "valid_ai_image_prob": true,
+    "no_duplicate_order_ids": true
+  },
+  "behavior_label_distribution": {
+    "Legitimate Return": 0.6025,
+    "Policy Abuser": 0.2225,
+    "Fraudulent Return": 0.175
+  },
+  "binary_target_distribution": {
+    "0": 0.5992,
+    "1": 0.4008
+  },
+  "null_ratios": {
+    "order_id": 0.0,
+    "customer_id": 0.0,
+    "delivery_delay_days": 0.0,
+    "product_id": 0.0,
+    "product_category": 0.0,
+    "item_price": 0.0,
+    "freight_value": 0.0,
+    "payment_type": 0.0,
+    "payment_value": 0.0,
+    "review_score": 0.0,
+    "customer_inquiry_text": 0.0,
+    "customer_account_age_days": 0.0,
+    "total_orders_count": 0.0,
+    "historical_returns_count": 0.0,
+    "return_velocity_30d": 0.0,
+    "prior_disputes_count": 0.0,
+    "days_since_delivery": 0.0,
+    "has_original_tags": 0.0,
+    "receipt_provided": 0.0,
+    "image_match_score": 0.0,
+    "ai_generated_image_prob": 0.0,
+    "return_reason": 0.0,
+    "behavior_label": 0.0,
+    "is_fraud_or_abuse": 0.0
+  }
+}

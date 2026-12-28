@@ -1,0 +1,146 @@
+project:
+  name: "ReturnGuard"
+  version: "1.0.0"
+  author: "Sushmoy Nandi (CS-2203070)"
+  institution: "National Institute of Textile Engineering and Research (NITER)"
+  random_seed: 42
+
+data_ingestion:
+  raw_data_dir: "data/raw"
+  interim_data_dir: "data/interim"
+  olist_orders_file: "data/raw/olist_orders_dataset.csv"
+  olist_items_file: "data/raw/olist_order_items_dataset.csv"
+  olist_payments_file: "data/raw/olist_order_payments_dataset.csv"
+  olist_reviews_file: "data/raw/olist_order_reviews_dataset.csv"
+  olist_category_translation_file: "data/raw/product_category_name_translation.csv"
+  return_abuse_file: "data/raw/ecommerce_return_abuse_dataset.csv"
+  merged_dataset_file: "data/interim/merged_return_claims.csv"
+  sample_size: 4000
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+
+data_validation:
+  report_dir: "artifacts/validation"
+  report_file: "artifacts/validation/validation_report.json"
+  max_missing_ratio: 0.05
+  required_columns:
+    - "order_id"
+    - "customer_id"
+    - "product_category"
+    - "item_price"
+    - "freight_value"
+    - "payment_type"
+    - "days_since_delivery"
+    - "delivery_delay_days"
+    - "customer_account_age_days"
+    - "total_orders_count"
+    - "historical_returns_count"
+    - "return_velocity_30d"
+    - "prior_disputes_count"
+    - "review_score"
+    - "has_original_tags"
+    - "receipt_provided"
+    - "image_match_score"
+    - "ai_generated_image_prob"
+    - "return_reason"
+    - "behavior_label"
+    - "is_fraud_or_abuse"
+
+data_transformation:
+  processed_data_dir: "data/processed"
+  train_file: "data/processed/train.csv"
+  val_file: "data/processed/val.csv"
+  test_file: "data/processed/test.csv"
+  preprocessor_path: "artifacts/transformation/preprocessor.pkl"
+  feature_names_path: "artifacts/transformation/feature_names.json"
+  numerical_features:
+    - "item_price"
+    - "freight_value"
+    - "days_since_delivery"
+    - "delivery_delay_days"
+    - "customer_account_age_days"
+    - "total_orders_count"
+    - "historical_returns_count"
+    - "return_to_order_ratio"
+    - "return_velocity_30d"
+    - "prior_disputes_count"
+    - "review_score"
+    - "price_to_category_ratio"
+    - "image_match_score"
+    - "ai_generated_image_prob"
+  categorical_features:
+    - "product_category"
+    - "payment_type"
+    - "return_reason"
+  binary_features:
+    - "has_original_tags"
+    - "receipt_provided"
+  target_column: "is_fraud_or_abuse"
+  multiclass_column: "behavior_label"
+
+model_trainer:
+  models_dir: "artifacts/models"
+  best_model_path: "artifacts/models/best_model.pkl"
+  dl_model_path: "artifacts/models/dl_return_risk_net.pt"
+  logistic_regression:
+    C: 1.0
+    max_iter: 1000
+    class_weight: "balanced"
+  random_forest:
+    n_estimators: 250
+    max_depth: 12
+    min_samples_split: 5
+    class_weight: "balanced"
+  xgboost:
+    n_estimators: 300
+    max_depth: 6
+    learning_rate: 0.05
+    subsample: 0.85
+    colsample_bytree: 0.85
+    eval_metric: "logloss"
+  deep_learning:
+    hidden_dims: [128, 64, 32]
+    dropout: 0.25
+    learning_rate: 0.001
+    weight_decay: 0.0001
+    batch_size: 64
+    epochs: 35
+    patience: 7
+
+model_evaluation:
+  evaluation_dir: "artifacts/evaluation"
+  report_file: "artifacts/evaluation/evaluation_report.json"
+  roc_plot_path: "artifacts/evaluation/roc_curves.png"
+  cm_plot_path: "artifacts/evaluation/confusion_matrices.png"
+  shap_plot_path: "artifacts/evaluation/feature_importance_shap.png"
+  dl_curve_plot_path: "artifacts/evaluation/dl_training_curves.png"
+  calibration_plot_path: "artifacts/evaluation/calibration_curves.png"
+  min_f1_threshold: 0.80
+  min_roc_auc_threshold: 0.85
+
+model_monitoring:
+  monitoring_dir: "artifacts/monitoring"
+  drift_report_file: "artifacts/monitoring/drift_report.json"
+  drift_plot_path: "artifacts/monitoring/drift_dashboard.png"
+  psi_warning_threshold: 0.10
+  psi_critical_threshold: 0.25
+  ks_alpha: 0.05
+
+governance:
+  return_window_days: 30
+  late_delivery_grace_days: 45
+  auto_approve_max_amount: 50.0
+  auto_approve_max_risk_score: 0.25
+  high_risk_threshold: 0.65
+  max_ai_image_prob: 0.40
+  min_clip_image_match: 0.55
+  require_human_for_deny: true
+  non_returnable_categories:
+    - "health_beauty"
+    - "underwear_beachwear"
+    - "food_drink"
+    - "diapers_and_hygiene"
+    - "gift_cards_vouchers"
+  audit_log_path: "artifacts/audit/immutable_audit_chain.jsonl"
+  sqlite_db_path: "artifacts/returnguard.db"

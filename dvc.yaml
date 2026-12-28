@@ -1,0 +1,72 @@
+stages:
+  data_ingestion:
+    cmd: python -m returnguard.pipeline.training_pipeline --stage ingestion
+    deps:
+      - src/returnguard/components/data_ingestion.py
+      - configs/config.yaml
+    outs:
+      - data/raw/olist_orders_dataset.csv
+      - data/raw/olist_order_items_dataset.csv
+      - data/raw/olist_order_payments_dataset.csv
+      - data/raw/olist_order_reviews_dataset.csv
+      - data/raw/ecommerce_return_abuse_dataset.csv
+      - data/interim/merged_return_claims.csv
+
+  data_validation:
+    cmd: python -m returnguard.pipeline.training_pipeline --stage validation
+    deps:
+      - src/returnguard/components/data_validation.py
+      - data/interim/merged_return_claims.csv
+    outs:
+      - artifacts/validation/validation_report.json
+
+  data_transformation:
+    cmd: python -m returnguard.pipeline.training_pipeline --stage transformation
+    deps:
+      - src/returnguard/components/data_transformation.py
+      - data/interim/merged_return_claims.csv
+    outs:
+      - data/processed/train.csv
+      - data/processed/val.csv
+      - data/processed/test.csv
+      - artifacts/transformation/preprocessor.pkl
+
+  model_trainer:
+    cmd: python -m returnguard.pipeline.training_pipeline --stage trainer
+    deps:
+      - src/returnguard/components/model_trainer.py
+      - data/processed/train.csv
+      - data/processed/val.csv
+    outs:
+      - artifacts/models/logistic_regression.pkl
+      - artifacts/models/random_forest.pkl
+      - artifacts/models/xgboost.pkl
+      - artifacts/models/dl_return_risk_net.pt
+      - artifacts/models/best_model.pkl
+
+  model_evaluation:
+    cmd: python -m returnguard.pipeline.training_pipeline --stage evaluation
+    deps:
+      - src/returnguard/components/model_evaluation.py
+      - data/processed/test.csv
+      - artifacts/models/best_model.pkl
+    metrics:
+      - artifacts/evaluation/evaluation_report.json:
+          cache: false
+    plots:
+      - artifacts/evaluation/roc_curves.png
+      - artifacts/evaluation/confusion_matrices.png
+      - artifacts/evaluation/feature_importance_shap.png
+      - artifacts/evaluation/dl_training_curves.png
+
+  model_monitoring:
+    cmd: python -m returnguard.pipeline.monitoring_pipeline
+    deps:
+      - src/returnguard/components/model_monitoring.py
+      - data/processed/train.csv
+      - data/processed/test.csv
+    metrics:
+      - artifacts/monitoring/drift_report.json:
+          cache: false
+    plots:
+      - artifacts/monitoring/drift_dashboard.png

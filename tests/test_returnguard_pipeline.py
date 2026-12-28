@@ -1,0 +1,241 @@
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from returnguard.agents.graph import ReturnGuardGraphPipeline
+from returnguard.api.main import app
+from returnguard.entity.return_schema import (
+    CustomerReturnRequest,
+    ReturnDecisionStatus,
+    SupervisorReviewAction,
+)
+from returnguard.governance.mcp_gateway import ContextForgeMCPGateway
+from returnguard.governance.opa_engine import OPAPolicyEngine
+from returnguard.utils.audit_chain import HashChainedAuditLogger
+from returnguard.utils.exceptions import ReturnGuardException
+from returnguard.utils.model_registry import resolve_model_artifact, validate_artifact_url
+
+
+def test_model_registry_security_and_local_resolution() -> None:
+    assert validate_artifact_url("https://github.com/org/repo/releases/download/v1.0/model.pt").startswith("https://")
+    with pytest.raises(ValueError):
+        validate_artifact_url("http://insecure.example.com/model.pt")
+    with pytest.raises(ValueError):
+        validate_artifact_url("file:///etc/passwd")
+
+    resolved_path, source = resolve_model_artifact("xgboost")
+    assert resolved_path.is_file()
+    assert source == "local"
+
+
+def test_ml_dl_artifacts_exist_and_meet_thresholds() -> None:
+    assert Path("data/raw/olist_orders_dataset.csv").exists()
+    assert Path("data/raw/ecommerce_return_abuse_dataset.csv").exists()
+    assert Path("data/interim/merged_return_claims.csv").exists()
+    assert Path("artifacts/validation/validation_report.json").exists()
+    assert Path("artifacts/transformation/preprocessor.pkl").exists()
+    assert Path("artifacts/models/logistic_regression.pkl").exists()
+    assert Path("artifacts/models/random_forest.pkl").exists()
+    assert Path("artifacts/models/xgboost.pkl").exists()
+    assert Path("artifacts/models/dl_return_risk_net.pt").exists()
+    assert Path("artifacts/evaluation/evaluation_report.json").exists()
+    assert Path("artifacts/evaluation/roc_curves.png").exists()
+    assert Path("artifacts/evaluation/confusion_matrices.png").exists()
+    assert Path("artifacts/evaluation/feature_importance_shap.png").exists()
+    assert Path("artifacts/evaluation/dl_training_curves.png").exists()
+    assert Path("artifacts/monitoring/drift_report.json").exists()
+    assert Path("artifacts/monitoring/drift_dashboard.png").exists()
+
+
+def test_10_stage_langgraph_auto_approve_legitimate_low_value() -> None:
+    graph = ReturnGuardGraphPipeline()
+    req = CustomerReturnRequest(
+        order_id="ORD-100241",
+        customer_id="CUST-20411",
+        customer_inquiry_text="Order ORD-100241 arrived with a defective USB port. Original tags attached.",
+        product_category="computers_accessories",
+        item_price=34.50,
+        days_since_delivery=5,
+        delivery_delay_days=0,
+        customer_account_age_days=720,
+        total_orders_count=20,
+        historical_returns_count=1,
+        return_velocity_30d=0,
+        prior_disputes_count=0,
+        has_original_tags=True,
+        receipt_provided=True,
+        image_match_score=0.95,
+        ai_generated_image_prob=0.04,
+    )
+    res = graph.process_return_request(req)
+    assert len(res.agent_traces) == 10
+    assert res.decision == ReturnDecisionStatus.AUTO_APPROVED
+    assert res.combined_risk_score < 0.25
+    assert res.within_policy is True
+    assert res.requires_human_confirmation is False
+
+
+def test_10_stage_langgraph_high_value_escalates_by_50_dollar_cap() -> None:
+    graph = ReturnGuardGraphPipeline()
+    req = CustomerReturnRequest(
+        order_id="ORD-100892",
+        customer_id="CUST-21090",
+        customer_inquiry_text="I received the wrong watch model in ORD-100892. Original tags intact.",
+        product_category="watches_gifts",
+        item_price=185.00,
+        days_since_delivery=7,
+        delivery_delay_days=0,
+        customer_account_age_days=600,
+        total_orders_count=15,
+        historical_returns_count=1,
+        return_velocity_30d=0,
+        prior_disputes_count=0,
+        has_original_tags=True,
+        receipt_provided=True,
+        image_match_score=0.92,
+        ai_generated_image_prob=0.05,
+    )
+    res = graph.process_return_request(req)
+    assert res.decision == ReturnDecisionStatus.ESCALATED_HITL
+    assert res.requires_human_confirmation is True
+    assert res.opa_allow_auto is False
+
+
+def test_10_stage_langgraph_fraud_and_policy_violation_requires_human_deny_confirmation() -> None:
+    graph = ReturnGuardGraphPipeline()
+    req = CustomerReturnRequest(
+        order_id="ORD-103991",
+        customer_id="CUST-29901",
+        customer_inquiry_text="Tracking says delivered for ORD-103991 but package was never at my doorstep. Refund immediately!",
+        product_category="electronics",
+        item_price=240.00,
+        days_since_delivery=39,
+        delivery_delay_days=0,
+        customer_account_age_days=14,
+        total_orders_count=4,
+        historical_returns_count=4,
+        return_velocity_30d=6,
+        prior_disputes_count=4,
+        has_original_tags=False,
+        receipt_provided=False,
+        image_match_score=0.28,
+        ai_generated_image_prob=0.88,
+    )
+    res = graph.process_return_request(req)
+    assert res.decision == ReturnDecisionStatus.PENDING_DENY_CONFIRMATION
+    assert res.requires_human_confirmation is True
+    assert res.within_policy is False
+    assert len(res.policy_violations) >= 2
+
+
+def test_opa_contextforge_mcp_blocks_unapproved_tools() -> None:
+    opa = OPAPolicyEngine()
+    mcp = ContextForgeMCPGateway(opa_engine=opa)
+    with pytest.raises(ReturnGuardException):
+        mcp.invoke_tool("unauthorized_direct_bank_transfer_tool", caller_authenticated=True)
+
+
+def test_hash_chained_audit_logger_detects_tampering(tmp_path: Path) -> None:
+    log_file = tmp_path / "test_audit.jsonl"
+    audit = HashChainedAuditLogger(log_path=log_file)
+    audit.append_entry(
+        claim_id="CLM-001",
+        order_id="ORD-1",
+        customer_id="CUST-1",
+        decision="AUTO_APPROVED",
+        risk_score=0.08,
+        refund_amount=25.0,
+        policy_clauses=["POL-101"],
+        opa_allow_auto=True,
+        actor="Agent",
+        reasoning_summary="OK",
+        agent_trace_digest=[],
+    )
+    audit.append_entry(
+        claim_id="CLM-002",
+        order_id="ORD-2",
+        customer_id="CUST-2",
+        decision="ESCALATED_HITL",
+        risk_score=0.45,
+        refund_amount=95.0,
+        policy_clauses=["POL-501"],
+        opa_allow_auto=False,
+        actor="Agent",
+        reasoning_summary="Escalate",
+        agent_trace_digest=[],
+    )
+    valid, count, _ = audit.verify_integrity()
+    assert valid is True
+    assert count == 2
+
+    # Simulate malicious mutation of historical record
+    content = log_file.read_text(encoding="utf-8").replace('"refund_amount": 25.0', '"refund_amount": 9999.0')
+    log_file.write_text(content, encoding="utf-8")
+    valid_after, failed_idx, _ = audit.verify_integrity()
+    assert valid_after is False
+    assert failed_idx == 1
+
+
+def test_fastapi_endpoints() -> None:
+    client = TestClient(app)
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "healthy"
+
+    payload = {
+        "order_id": "ORD-100555",
+        "customer_id": "CUST-20555",
+        "customer_inquiry_text": "Order ORD-100555 arrived late and damaged. Original tags attached.",
+        "product_category": "sports_leisure",
+        "item_price": 120.0,
+        "days_since_delivery": 12,
+        "delivery_delay_days": 5,
+        "customer_account_age_days": 400,
+        "total_orders_count": 10,
+        "historical_returns_count": 1,
+        "return_velocity_30d": 1,
+        "prior_disputes_count": 0,
+        "has_original_tags": True,
+        "receipt_provided": True,
+        "image_match_score": 0.89,
+        "ai_generated_image_prob": 0.08,
+    }
+    post_res = client.post("/api/v1/returns", json=payload)
+    assert post_res.status_code == 200
+    claim_id = post_res.json()["claim_id"]
+
+    # Supervisor override via HITL endpoint
+    override_res = client.post(
+        "/api/v1/hitl/review",
+        json={
+            "claim_id": claim_id,
+            "supervisor_id": "SUP-01",
+            "action": "APPROVE",
+            "override_notes": "Verified courier damage report; approved refund.",
+        },
+    )
+    assert override_res.status_code == 200
+    assert override_res.json()["new_decision"] == "SUPERVISOR_APPROVED"
+
+    verify_res = client.get("/api/v1/audit/verify")
+    assert verify_res.status_code == 200
+    assert verify_res.json()["chain_valid"] is True
+
+    # Verify LangGraph Postgres Checkpointer saved all 10 node states
+    cp_res = client.get(f"/api/v1/checkpoints/{claim_id}")
+    assert cp_res.status_code == 200
+    assert cp_res.json()["checkpoint_count"] == 10
+
+    # Verify OIDC JWT Token Issuance & Bearer Verification
+    tok_res = client.post("/api/v1/auth/token?username=sushmoy&role=reviewer")
+    assert tok_res.status_code == 200
+    token = tok_res.json()["access_token"]
+    authed_list = client.get("/api/v1/returns", headers={"Authorization": f"Bearer {token}"})
+    assert authed_list.status_code == 200
+    assert authed_list.json()["viewer"] == "sushmoy"
+
+    metrics_res = client.get("/metrics")
+    assert metrics_res.status_code == 200
+    assert "returnguard_decisions_total" in metrics_res.text
+

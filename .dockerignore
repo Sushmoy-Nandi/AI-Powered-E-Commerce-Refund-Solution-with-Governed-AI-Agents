@@ -1,0 +1,39 @@
+# Version control & local IDE/OS clutter
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.env
+
+# Python caches, tests & virtual environments
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.cache/
+.venv/
+venv/
+dist/
+build/
+.ipynb_checkpoints/
+
+# Large datasets, transient runtime files & local model binaries (downloaded from GitHub Releases)
+data/raw/
+data/interim/
+data/processed/
+logs/
+*.db
+*.db-journal
+*.pkl
+*.pt
+*.pth
+*.joblib
+*.zip
+*.part
+artifacts/audit/
+artifacts/mailhog/
+artifacts/minio_bucket/
+artifacts/observability/
+research/

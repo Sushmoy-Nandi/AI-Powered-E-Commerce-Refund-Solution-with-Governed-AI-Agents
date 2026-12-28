@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "returnguard"
+version = "1.0.0"
+description = "ReturnGuard: AI-Powered E-Commerce Refund Solution with Governed AI Agents & End-to-End ML/DL Pipeline"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "Sushmoy Nandi", email = "cs2203070@niter.edu.bd" }
+]
+dependencies = [
+    "numpy>=2.0.0",
+    "pandas>=2.1.0",
+    "scipy>=1.11.0",
+    "pyyaml>=6.0.1",
+    "pillow>=10.2.0",
+    "scikit-learn>=1.6.0",
+    "xgboost>=2.1.0",
+    "torch>=2.2.0",
+    "shap>=0.45.0",
+    "joblib>=1.3.0",
+    "pydantic>=2.6.0",
+    "fastapi>=0.110.0",
+    "uvicorn>=0.29.0",
+    "sqlalchemy>=2.0.28",
+    "fakeredis>=2.21.0",
+    "httpx>=0.27.0",
+    "prometheus-client>=0.20.0",
+    "streamlit>=1.50.0",
+    "matplotlib>=3.8.0",
+    "seaborn>=0.13.0",
+    "plotly>=5.20.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
